@@ -1,0 +1,274 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { usePlatformInfo } from '../platform';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { api, ApiError, keys } from '../api';
+import { ErrorBox, Field, Notice, PasswordInput, Spinner } from '../components/ui';
+import { useStaff } from './session';
+
+/* The common sign-in of every project administrator and staff member, and the account pages around it. */
+
+export function AuthFrame({ title, sub, children, footer }: { title: string; sub?: ReactNode; children: ReactNode; footer?: ReactNode }) {
+  const info = usePlatformInfo();
+  return (
+    <div className="auth-page">
+      <div className="auth-card">
+        <div className="card">
+          <div className="row mb">
+            <strong>{info.name}</strong>
+          </div>
+          <h1>{title}</h1>
+          {sub ? <p className="muted">{sub}</p> : null}
+          <div className="mt">{children}</div>
+          {info.loginNote ? <p className="small muted mt">{info.loginNote}</p> : null}
+        </div>
+        {footer ? <p className="center small muted mt">{footer}</p> : null}
+        {info.supportEmail || info.supportPhone ? (
+          <p className="center small muted mt">
+            Need help? {info.supportEmail ? <a href={`mailto:${info.supportEmail}`}>{info.supportEmail}</a> : null}
+            {info.supportEmail && info.supportPhone ? ' · ' : ''}
+            {info.supportPhone ? <a href={`tel:${info.supportPhone.replace(/[^\d+]/g, '')}`}>{info.supportPhone}</a> : null}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function useForm() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const run = async (e: FormEvent, fn: () => Promise<void>) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fields = error instanceof ApiError ? error.fields() : {};
+  return { busy, error, run, fields };
+}
+
+export function LoginPage() {
+  const s = useStaff();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const f = useForm();
+  if (s.loading) return <Spinner />;
+  if (s.user && s.context && !s.user.mustChangePassword) return <Navigate to="/manage" replace />;
+  return (
+    <AuthFrame title="Sign in" sub="One sign-in for every project you work on." footer={<Link to="/manage/forgot-password">Forgot your password?</Link>}>
+      <form
+        className="stack"
+        onSubmit={(e) =>
+          f.run(e, async () => {
+            const r = await s.login(email, password);
+            const from = (location.state as { from?: string } | null)?.from;
+            if (r.mustChangePassword) navigate('/manage/change-password');
+            else if (!r.activeProjectId) navigate('/manage/select-project');
+            else navigate(from && from.startsWith('/manage') ? from : '/manage');
+          })
+        }
+      >
+        <Field label="Email" required error={f.fields.email}>
+          <input className="inp" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+        </Field>
+        <Field label="Password" required error={f.fields.password}>
+          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
+        </Field>
+        <ErrorBox error={f.error} />
+        <button className="btn primary block" disabled={f.busy}>
+          {f.busy ? 'Signing in…' : 'Sign in'}
+        </button>
+      </form>
+    </AuthFrame>
+  );
+}
+
+export function SelectProjectPage() {
+  const s = useStaff();
+  const navigate = useNavigate();
+  const [error, setError] = useState<unknown>(null);
+  if (s.loading) return <Spinner />;
+  if (!s.user) return <Navigate to="/manage/login" replace />;
+  if (s.user.mustChangePassword) return <Navigate to="/manage/change-password" replace />;
+  return (
+    <AuthFrame title="Choose a project" sub={`Signed in as ${s.user.email}`} footer={<button className="link" onClick={() => void s.logout().then(() => navigate('/manage/login'))}>Sign out</button>}>
+      {s.projects.length === 0 ? <Notice tone="warn">You have no access to an active project. Contact your administrator.</Notice> : null}
+      <div className="stack">
+        {s.projects.map((p) => (
+          <button
+            key={p.id}
+            className="btn block"
+            style={{ justifyContent: 'space-between', padding: '12px 14px' }}
+            onClick={async () => {
+              setError(null);
+              try {
+                await s.selectProject(p.id);
+                navigate('/manage');
+              } catch (e) {
+                setError(e);
+              }
+            }}
+          >
+            <span style={{ textAlign: 'left' }}>
+              {p.name}
+              <br />
+              <span className="small muted">{p.roles.join(', ') || 'No role'}</span>
+            </span>
+            <span className="badge">{p.code}</span>
+          </button>
+        ))}
+        <ErrorBox error={error} />
+      </div>
+    </AuthFrame>
+  );
+}
+
+export function ChangePasswordPage({ inWorkspace }: { inWorkspace?: boolean }) {
+  const s = useStaff();
+  const navigate = useNavigate();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [done, setDone] = useState(false);
+  const f = useForm();
+  if (s.loading) return <Spinner />;
+  if (!s.user) return <Navigate to="/manage/login" replace />;
+  const form = (
+    <form
+      className="stack"
+      onSubmit={(e) =>
+        f.run(e, async () => {
+          if (next !== again) throw new ApiError('The new passwords do not match', 422, 'VALIDATION_ERROR', [{ field: 'body.again', message: 'Does not match' }]);
+          await api('/manage/auth/password', { method: 'POST', auth: keys.staff, body: { currentPassword: current, newPassword: next } });
+          setDone(true);
+          await s.refresh();
+          if (!inWorkspace) navigate(s.projects.length === 1 ? '/manage' : '/manage/select-project');
+        })
+      }
+    >
+      <Field label="Current password" required error={f.fields.currentPassword}>
+        <PasswordInput value={current} onChange={setCurrent} autoComplete="current-password" />
+      </Field>
+      <Field label="New password" required error={f.fields.newPassword} hint="At least 10 characters, with a letter and a digit">
+        <PasswordInput value={next} onChange={setNext} autoComplete="new-password" />
+      </Field>
+      <Field label="New password again" required error={f.fields.again}>
+        <PasswordInput value={again} onChange={setAgain} autoComplete="new-password" />
+      </Field>
+      <ErrorBox error={f.error} />
+      {done ? <Notice tone="ok">Password changed. Your other sessions were signed out.</Notice> : null}
+      <button className="btn primary" disabled={f.busy}>Change password</button>
+    </form>
+  );
+  if (inWorkspace)
+    return (
+      <div className="card" style={{ maxWidth: 480 }}>
+        <h2 className="mb">Change password</h2>
+        {form}
+      </div>
+    );
+  return (
+    <AuthFrame title="Choose a new password" sub={s.user.mustChangePassword ? 'Your account was created with a temporary password. Choose your own to continue.' : undefined}>
+      {form}
+    </AuthFrame>
+  );
+}
+
+const hashToken = () => /token=([A-Za-z0-9_-]{20,})/.exec(window.location.hash)?.[1] ?? '';
+
+export function AcceptInvitePage() {
+  const [token] = useState(hashToken);
+  const [who, setWho] = useState<{ name: string; email: string; projects: string[] } | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [done, setDone] = useState(false);
+  const f = useForm();
+  useEffect(() => {
+    if (!token) return setLoadError(new Error('This invitation link is incomplete.'));
+    api<{ name: string; email: string; projects: string[] }>('/manage/auth/invitation', { method: 'POST', body: { token } }).then(
+      (r) => {
+        setWho(r.data);
+        setName(r.data.name);
+      },
+      setLoadError,
+    );
+  }, [token]);
+  if (done)
+    return (
+      <AuthFrame title="You are all set">
+        <Notice tone="ok">Your account is ready.</Notice>
+        <Link className="btn primary block mt" to="/manage/login">Sign in</Link>
+      </AuthFrame>
+    );
+  return (
+    <AuthFrame title="Accept invitation" sub={who ? `${who.email} · ${who.projects.join(', ')}` : undefined}>
+      {loadError ? <ErrorBox error={loadError} /> : !who ? <Spinner /> : (
+        <form className="stack" onSubmit={(e) => f.run(e, async () => { await api('/manage/auth/accept-invitation', { method: 'POST', body: { token, name, password } }); setDone(true); })}>
+          <Field label="Your name" required error={f.fields.name}>
+            <input className="inp" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+          </Field>
+          <Field label="Choose a password" required error={f.fields.password} hint="At least 10 characters, with a letter and a digit">
+            <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" />
+          </Field>
+          <ErrorBox error={f.error} />
+          <button className="btn primary" disabled={f.busy}>Create my account</button>
+        </form>
+      )}
+    </AuthFrame>
+  );
+}
+
+export function ForgotPasswordPage() {
+  const [email, setEmail] = useState('');
+  const [sent, setSent] = useState(false);
+  const f = useForm();
+  return (
+    <AuthFrame title="Reset your password" footer={<Link to="/manage/login">Back to sign in</Link>}>
+      {sent ? (
+        <Notice tone="ok">If an account exists for {email}, we have sent a link to reset the password. It is valid for 30 minutes.</Notice>
+      ) : (
+        <form className="stack" onSubmit={(e) => f.run(e, async () => { await api('/manage/auth/forgot-password', { method: 'POST', body: { email } }); setSent(true); })}>
+          <Field label="Email" required error={f.fields.email}>
+            <input className="inp" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+          </Field>
+          <ErrorBox error={f.error} />
+          <button className="btn primary" disabled={f.busy}>Send reset link</button>
+        </form>
+      )}
+    </AuthFrame>
+  );
+}
+
+export function ResetPasswordPage() {
+  const [token] = useState(hashToken);
+  const [password, setPassword] = useState('');
+  const [done, setDone] = useState(false);
+  const f = useForm();
+  return (
+    <AuthFrame title="Choose a new password">
+      {done ? (
+        <>
+          <Notice tone="ok">Password changed. You can sign in now.</Notice>
+          <Link className="btn primary block mt" to="/manage/login">Sign in</Link>
+        </>
+      ) : (
+        <form className="stack" onSubmit={(e) => f.run(e, async () => { await api('/manage/auth/reset-password', { method: 'POST', body: { token, password } }); setDone(true); })}>
+          <Field label="New password" required error={f.fields.password} hint="At least 10 characters, with a letter and a digit">
+            <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" />
+          </Field>
+          <ErrorBox error={f.error} />
+          <button className="btn primary" disabled={f.busy || !token}>Change password</button>
+        </form>
+      )}
+    </AuthFrame>
+  );
+}
