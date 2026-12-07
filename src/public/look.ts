@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { assetUrl } from '../api';
-import { brandFont } from '../components/fonts';
+import { loadFont } from '../components/fonts';
 
 /*
  * The look of a public form: the project's branding with the form's overrides, completed with defaults, as classes and
@@ -96,7 +96,8 @@ export const lookClass = (l: Look) =>
   ['pub', `pub-layout-${l.layout}`, `pub-head-${l.headerStyle}`, `pub-pattern-${l.pattern}`, `pub-fields-${l.fieldStyle}`, `pub-choices-${l.choiceStyle}`, `pub-btn-${l.buttonShape}`, `pub-steps-${l.stepStyle}`].join(' ');
 
 export function lookStyle(b: Branding, l: Look, doc?: Document | null): CSSProperties {
-  const font = brandFont(b.font, doc ?? (typeof document === 'undefined' ? null : document));
+  /* Montserrat, like every page (a font chosen earlier in the branding is no longer applied). */
+  const font = loadFont(doc ?? (typeof document === 'undefined' ? null : document));
   return {
     ...(b.primaryColor ? { '--primary': b.primaryColor } : {}),
     ...(b.secondaryColor ? { '--secondary': b.secondaryColor } : {}),
@@ -106,7 +107,7 @@ export function lookStyle(b: Branding, l: Look, doc?: Document | null): CSSPrope
     ...(b.headerTextColor ? { '--pub-head-text': b.headerTextColor } : {}),
     '--pub-radius': `${l.radius}px`,
     '--pub-btn-radius': l.buttonShape === 'pill' ? '999px' : l.buttonShape === 'square' ? '3px' : `${Math.min(l.radius, 12)}px`,
-    ...(font ? { fontFamily: font } : {}),
+    fontFamily: font,
   } as CSSProperties;
 }
 

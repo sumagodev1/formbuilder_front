@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { assetUrl } from '../api';
-import { FONT_NAMES } from '../components/fonts';
 import { Field } from '../components/ui';
 import type { Answers, FormSchema } from '../engine';
 import { FormRenderer } from '../forms/FormRenderer';
@@ -53,18 +52,6 @@ export function AppearanceEditor({ value, onChange, inherit, disabled }: { value
             </select>
           </Field>
         ))}
-        {inherit ? (
-          <Field label="Font">
-            <select className="inp" value={str('font')} onChange={(e) => set('font', e.target.value)}>
-              <option value="">Project default</option>
-              {Object.entries(FONT_NAMES).map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : null}
         <Field label={`Corner rounding: ${typeof value.radius === 'number' ? value.radius : `${LOOK_DEFAULTS.radius} (default)`}`}>
           <input type="range" min={0} max={24} value={typeof value.radius === 'number' ? value.radius : LOOK_DEFAULTS.radius} onChange={(e) => set('radius', Number(e.target.value))} />
         </Field>
@@ -72,7 +59,7 @@ export function AppearanceEditor({ value, onChange, inherit, disabled }: { value
           <input className="inp" type="number" min={1} max={240} value={typeof value.estimatedMinutes === 'number' ? value.estimatedMinutes : ''} onChange={(e) => set('estimatedMinutes', e.target.value ? Math.max(1, Math.min(240, Number(e.target.value))) : null)} />
         </Field>
       </div>
-      <div className="grid2">
+      <div className={inherit ? 'grid2' : 'stack tight'}>
         {TOGGLES.map((t) =>
           inherit ? (
             <Field key={t.key} label={t.label}>
@@ -99,7 +86,7 @@ export function AppearanceEditor({ value, onChange, inherit, disabled }: { value
           <Field key={k} label={l}>
             <div className="row">
               <input type="color" value={str(k) || (k === 'headerTextColor' ? '#ffffff' : '#3a2a1d')} onChange={(e) => set(k, e.target.value)} aria-label={l} />
-              <input className="inp mono" style={{ width: 110 }} value={str(k)} placeholder="default" maxLength={7} onChange={(e) => (/^#[0-9a-fA-F]{6}$/.test(e.target.value) || !e.target.value ? set(k, e.target.value) : undefined)} />
+              <input className="inp mono" style={{ flex: '1 1 80px', minWidth: 0, maxWidth: 130 }} value={str(k)} placeholder="default" maxLength={7} onChange={(e) => (/^#[0-9a-fA-F]{6}$/.test(e.target.value) || !e.target.value ? set(k, e.target.value) : undefined)} />
             </div>
           </Field>
         ))}

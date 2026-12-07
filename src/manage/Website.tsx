@@ -1,7 +1,8 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError } from '../api';
-import { FONT_NAMES } from '../components/fonts';
+import { DragGrip, moved, shifted, useDragSort } from '../components/DragSort';
+import { FONT_NAME } from '../components/fonts';
 import { Badge, ErrorBox, Field, Modal, Notice, PageHead, Spinner, fmtBytes, fmtDate, useToast } from '../components/ui';
 import {
   ANNOUNCEMENT_LEVEL,
@@ -20,7 +21,6 @@ import {
   newSection,
   SECTION_SPECS,
   SECTION_TYPES,
-  SITE_FONTS,
   SITE_ICONS,
   TEXT_SIZES,
   videoOf,
@@ -559,15 +559,16 @@ function SitePreview({ site, ctx, device, selected, onSelect }: { site: SiteConf
 function SectionList({ site, update, onEdit, onAdd }: { site: SiteConfig; update: (fn: (d: SiteConfig) => void) => void; onEdit: (id: string) => void; onAdd: () => void }) {
   const move = (i: number, to: number) =>
     update((d) => {
-      const [x] = d.sections.splice(i, 1);
-      d.sections.splice(to, 0, x!);
+      d.sections = moved(d.sections, i, to);
     });
+  const drag = useDragSort(move);
   return (
     <div className="stack" style={{ gap: 8 }}>
       <p className="small muted">The page from top to bottom. Switch a section off to hide it without losing it.</p>
       <ol className="wb-list">
         {site.sections.map((s, i) => (
-          <li key={s.id} className={s.enabled ? '' : 'off'}>
+          <li key={s.id} className={`${s.enabled ? '' : 'off'} ${drag.cls(i)}`} {...drag.row(i)} {...drag.handle(i)}>
+            <DragGrip />
             <span className="wb-ic">
               <Icon name={SECTION_SPECS[s.type].icon} />
             </span>
@@ -767,7 +768,7 @@ function TextStyleEditor({ label, value, onChange }: { label: string; value: Tex
       </summary>
       <div className="stack" style={{ gap: 8 }}>
         <ColorField label="Colour" optional value={v.color ?? null} onChange={(x) => set('color', x)} />
-        <div className="grid3">
+        <div className="grid2">
           <Field label="Size">
             <select className="inp" value={v.size ?? ''} onChange={(e) => set('size', (e.target.value || null) as TextStyle['size'])}>
               <option value="">Default</option>
@@ -784,16 +785,6 @@ function TextStyleEditor({ label, value, onChange }: { label: string; value: Tex
               {FONT_WEIGHTS.map((x) => (
                 <option key={x} value={x}>
                   {x === 'semibold' ? 'Semi-bold' : x === 'extrabold' ? 'Extra bold' : x[0]!.toUpperCase() + x.slice(1)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Font">
-            <select className="inp" value={v.font ?? ''} onChange={(e) => set('font', (e.target.value || null) as TextStyle['font'])}>
-              <option value="">Default</option>
-              {SITE_FONTS.map((x) => (
-                <option key={x} value={x}>
-                  {FONT_NAMES[x] ?? x}
                 </option>
               ))}
             </select>
@@ -837,26 +828,9 @@ function ThemeEditor({ theme, onChange }: { theme: SiteTheme; onChange: (t: Site
           <ColorField key={k} label={l} value={theme[k] as string} onChange={(v) => set(k, (v ?? DEFAULT_THEME[k]) as never)} />
         ))}
       </div>
-      <div className="grid2">
-        <Field label="Heading font">
-          <select className="inp" value={theme.headingFont} onChange={(e) => set('headingFont', e.target.value as SiteTheme['headingFont'])}>
-            {SITE_FONTS.map((x) => (
-              <option key={x} value={x}>
-                {FONT_NAMES[x] ?? x}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Text font">
-          <select className="inp" value={theme.bodyFont} onChange={(e) => set('bodyFont', e.target.value as SiteTheme['bodyFont'])}>
-            {SITE_FONTS.map((x) => (
-              <option key={x} value={x}>
-                {FONT_NAMES[x] ?? x}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
+      <Field label="Font" hint="Headings and text use the platform's font, the same on every page">
+        <input className="inp" value={FONT_NAME} readOnly disabled aria-readonly="true" />
+      </Field>
       <Field label={`Text size: ${theme.baseSize}px`}>
         <input type="range" min={13} max={20} value={theme.baseSize} onChange={(e) => set('baseSize', Number(e.target.value))} />
       </Field>
@@ -1446,12 +1420,14 @@ function ItemsEditor({ f, value, onChange }: { f: Extract<SiteField, { kind: 'it
   const [open, setOpen] = useState<number | null>(null);
   const set = (i: number, v: Obj) => onChange(value.map((x, j) => (j === i ? v : x)));
   const move = (i: number, to: number) => {
-    const next = [...value];
-    const [x] = next.splice(i, 1);
-    next.splice(to, 0, x!);
-    onChange(next);
+    onChange(moved(value, i, to));
     setOpen(to);
   };
+  /* Dragging keeps the open item open, wherever it moves to. */
+  const drag = useDragSort((from, to) => {
+    onChange(moved(value, from, to));
+    setOpen((o) => (o === null ? null : shifted(o, from, to)));
+  });
   const summary = (x: Obj, i: number) => {
     const first = f.fields.find((k) => k.kind === 'text' || k.kind === 'rich');
     const text = first ? (first.kind === 'rich' ? richPlainText(str(x[first.key])).split('\n')[0]!.slice(0, 80) : str(x[first.key])) : '';
@@ -1465,8 +1441,9 @@ function ItemsEditor({ f, value, onChange }: { f: Extract<SiteField, { kind: 'it
       </legend>
       <ol className="wb-items">
         {value.map((x, i) => (
-          <li key={i} className={open === i ? 'open' : ''}>
-            <div className="wb-item-head">
+          <li key={i} className={`${open === i ? 'open' : ''} ${drag.cls(i)}`} {...drag.row(i)}>
+            <div className="wb-item-head" {...(value.length > 1 ? drag.handle(i) : {})}>
+              {value.length > 1 ? <DragGrip /> : null}
               <button type="button" className="wb-item-name" onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i}>
                 {iconField ? <Icon name={str(x[iconField.key]) || 'check'} /> : <span className="small muted">{i + 1}.</span>}
                 <span>{summary(x, i)}</span>

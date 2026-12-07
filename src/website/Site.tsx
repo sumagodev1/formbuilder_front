@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { assetUrl } from '../api';
-import { brandFont } from '../components/fonts';
+import { loadFont } from '../components/fonts';
 import { safeLink, videoOf, type SiteButton, type SiteConfig, type SiteSection, type SiteTheme, type TextStyle } from '../engine';
 import { Icon } from './Icon';
 import { RichText as Rich } from './rich';
@@ -76,7 +76,6 @@ export const luminance = (hex: string) => {
   });
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 };
-const SYSTEM = "'Noto Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif";
 
 export function themeVars(t: SiteTheme, doc: Document | null): CSSProperties {
   const darkDeep = mix(t.dark, '#000000', 0.42);
@@ -103,8 +102,9 @@ export function themeVars(t: SiteTheme, doc: Document | null): CSSProperties {
     '--ws-dot': rgba(t.dark, 0.12),
     '--ws-on-dark': mix(t.accent, '#ffffff', 0.86),
     '--ws-footer-bg': darkDeep,
-    '--ws-font-body': brandFont(t.bodyFont, doc) ?? SYSTEM,
-    '--ws-font-heading': brandFont(t.headingFont, doc) ?? SYSTEM,
+    /* Montserrat on every website (a font chosen earlier in the theme is no longer applied). */
+    '--ws-font-body': loadFont(doc),
+    '--ws-font-heading': loadFont(doc),
     '--ws-base': `${t.baseSize}px`,
     '--ws-radius': `${t.radius}px`,
     '--ws-btn-radius': t.buttonShape === 'pill' ? '999px' : t.buttonShape === 'square' ? '3px' : `${Math.min(t.radius, 12)}px`,
@@ -125,14 +125,12 @@ const SIZES: Record<string, string> = {
 };
 const WEIGHTS: Record<string, number> = { normal: 400, medium: 500, semibold: 600, bold: 700, extrabold: 800 };
 
-function textCss(s: TextStyle | undefined, doc: Document | null): CSSProperties {
+function textCss(s: TextStyle | undefined, _doc: Document | null): CSSProperties {
   if (!s) return {};
   const out: CSSProperties = {};
   if (s.color) out.color = s.color;
   if (s.size) out.fontSize = SIZES[s.size];
   if (s.weight) out.fontWeight = WEIGHTS[s.weight];
-  const font = brandFont(s.font, doc);
-  if (font) out.fontFamily = font;
   if (s.italic) out.fontStyle = 'italic';
   if (s.uppercase) out.textTransform = 'uppercase';
   return out;

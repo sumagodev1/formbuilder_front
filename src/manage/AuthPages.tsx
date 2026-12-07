@@ -184,35 +184,66 @@ export function ChangePasswordPage({ inWorkspace }: { inWorkspace?: boolean }) {
 
 const hashToken = () => /token=([A-Za-z0-9_-]{20,})/.exec(window.location.hash)?.[1] ?? '';
 
+/* The server's answer for an invitation link that was used to accept it already (refresh, Back, the e-mail opened again). */
+const isAccepted = (e: unknown) => e instanceof ApiError && e.code === 'INVITATION_ACCEPTED';
+
 export function AcceptInvitePage() {
   const [token] = useState(hashToken);
   const [who, setWho] = useState<{ name: string; email: string; projects: string[] } | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
-  const [done, setDone] = useState(false);
+  /* just = accepted on this page now; before = the link had been accepted already. */
+  const [done, setDone] = useState<null | 'just' | 'before'>(null);
   const f = useForm();
   useEffect(() => {
     if (!token) return setLoadError(new Error('This invitation link is incomplete.'));
+    let live = true;
     api<{ name: string; email: string; projects: string[] }>('/manage/auth/invitation', { method: 'POST', body: { token } }).then(
       (r) => {
+        if (!live) return;
         setWho(r.data);
         setName(r.data.name);
       },
-      setLoadError,
+      (e) => {
+        if (!live) return;
+        if (isAccepted(e)) setDone('before');
+        else setLoadError(e);
+      },
     );
+    return () => {
+      live = false;
+    };
   }, [token]);
   if (done)
     return (
-      <AuthFrame title="You are all set">
-        <Notice tone="ok">Your account is ready.</Notice>
+      <AuthFrame title="Invitation accepted">
+        <Notice tone="ok">
+          {done === 'just'
+            ? `Invitation accepted. Your account${who?.projects.length ? ` for ${who.projects.join(', ')}` : ''} is ready: sign in with ${who?.email ?? 'your e-mail'} and the password you chose.`
+            : 'This invitation has already been accepted. Sign in with your e-mail and the password you chose.'}
+        </Notice>
         <Link className="btn primary block mt" to="/manage/login">Sign in</Link>
       </AuthFrame>
     );
   return (
     <AuthFrame title="Accept invitation" sub={who ? `${who.email} · ${who.projects.join(', ')}` : undefined}>
       {loadError ? <ErrorBox error={loadError} /> : !who ? <Spinner /> : (
-        <form className="stack" onSubmit={(e) => f.run(e, async () => { await api('/manage/auth/accept-invitation', { method: 'POST', body: { token, name, password } }); setDone(true); })}>
+        <form
+          className="stack"
+          onSubmit={(e) =>
+            f.run(e, async () => {
+              try {
+                await api('/manage/auth/accept-invitation', { method: 'POST', body: { token, name, password } });
+                setDone('just');
+              } catch (err) {
+                /* Sent twice (double click): the first one accepted it; nothing was changed by the second. */
+                if (isAccepted(err)) setDone('before');
+                else throw err;
+              }
+            })
+          }
+        >
           <Field label="Your name" required error={f.fields.name}>
             <input className="inp" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
           </Field>

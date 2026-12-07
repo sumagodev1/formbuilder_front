@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../api';
+import { bothDrops, DragGrip, moved, shifted, useDragSort } from '../components/DragSort';
 import { Badge, Confirm, ErrorBox, Field, Modal, Notice, Spinner, useAsync, useToast } from '../components/ui';
 import {
   CHOICE_TYPES,
@@ -34,7 +35,7 @@ import { useStaff } from './session';
  * a save based on an older revision is refused). Everything is declarative — conditions, calculations and checks are data
  * chosen from lists, never code. The server checks the schema again and refuses to publish while it has issues.
  */
-const TYPE_LABEL: Record<FieldType, string> = {
+export const TYPE_LABEL: Record<FieldType, string> = {
   text: 'Short text',
   textarea: 'Paragraph',
   number: 'Number',
@@ -170,7 +171,6 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
   const [error, setError] = useState<unknown>(null);
   const [preview, setPreview] = useState<{ schema: FormSchema; masters: MasterData } | null>(null);
   const [confirmPublish, setConfirmPublish] = useState(false);
-  const [drag, setDrag] = useState<{ s: number; f: number } | null>(null);
   const masters = useAsync(async () => (await sapi<MasterList[]>('/manage/masters')).data, []);
   const publishedKeys = useMemo(() => new Set(form.published ? allFields(form.published.schema).map((f) => f.key) : []), [form.published]);
 
@@ -242,11 +242,10 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
       target.splice(Math.min(to.f, target.length), 0, x!);
     });
 
-  const onDrop = (e: DragEvent, to: { s: number; f: number }) => {
-    e.preventDefault();
-    if (drag) moveField(drag, to);
-    setDrag(null);
-  };
+  /* Drag and drop: fields within and across the sections of the page, sections within the page, pages in the list. */
+  const fieldDrag = useDragSort((from, to, fromSection, toSection) => moveField({ s: fromSection, f: from }, { s: toSection, f: to }), editable);
+  const sectionDrag = useDragSort((from, to) => update((d) => { d.pages[pageIdx]!.sections = moved(d.pages[pageIdx]!.sections, from, to); }), editable);
+  const pageDrag = useDragSort((from, to) => { update((d) => { d.pages = moved(d.pages, from, to); }); setPageIdx(shifted(Math.min(pageIdx, schema.pages.length - 1), from, to)); }, editable);
 
   const fieldsForRules = allFields(schema).filter((f) => !DECORATIVE_TYPES.includes(f.type) && f.type !== 'repeater');
   const issueFor = (key: string) => issues.filter((i) => i.path === `fields.${key}` || i.path.startsWith(`fields.${key}.`));
@@ -283,10 +282,13 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
           <strong className="small muted">PAGES</strong>
           <div className="page-list stack tight">
             {schema.pages.map((p, i) => (
-              <button key={p.id} className={i === pageIdx && panel !== 'rules' && panel !== 'json' ? 'active' : ''} onClick={() => { setPageIdx(i); setPanel('page'); setSelected(null); }}>
-                <span>{i + 1}. {p.title || 'Untitled'}</span>
-                {p.visibleWhen ? <span title="Shown only when its condition holds">◐</span> : null}
-              </button>
+              <div key={p.id} className={`page-row ${pageDrag.cls(i)}`} {...pageDrag.row(i)} {...(editable && schema.pages.length > 1 ? pageDrag.handle(i) : {})}>
+                {editable && schema.pages.length > 1 ? <DragGrip /> : null}
+                <button className={i === pageIdx && panel !== 'rules' && panel !== 'json' ? 'active' : ''} onClick={() => { setPageIdx(i); setPanel('page'); setSelected(null); }}>
+                  <span>{i + 1}. {p.title || 'Untitled'}</span>
+                  {p.visibleWhen ? <span title="Shown only when its condition holds">◐</span> : null}
+                </button>
+              </div>
             ))}
           </div>
           {editable ? <button className="btn sm" onClick={() => { update((d) => d.pages.push({ id: rid('page'), title: `Page ${d.pages.length + 1}`, sections: [{ id: rid('section'), fields: [] }] })); setPageIdx(schema.pages.length); setPanel('page'); }}>+ Page</button> : null}
@@ -302,9 +304,9 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
               <button className="btn sm" onClick={() => { setPanel('page'); setSelected(null); }}>Page settings</button>
             </div>
             {page.sections.map((sec, si) => (
-              <div key={sec.id} className="section-box stack tight" onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDrop(e, { s: si, f: sec.fields.length })}>
+              <div key={sec.id} className={`section-box stack tight ${sectionDrag.cls(si)} ${fieldDrag.cls(sec.fields.length, si) === 'drop-before' ? 'drop-into' : ''}`} {...bothDrops(sectionDrag.row(si), fieldDrag.zone(si, sec.fields.length))}>
                 <div className="row between">
-                  <strong className="small">{sec.title || `Section ${si + 1}`}{sec.visibleWhen ? ' ◐' : ''}</strong>
+                  <strong className="small">{editable && page.sections.length > 1 ? <DragGrip {...sectionDrag.handle(si)} /> : null} {sec.title || `Section ${si + 1}`}{sec.visibleWhen ? ' ◐' : ''}</strong>
                   {editable ? (
                     <div className="row">
                       <SectionEditor section={sec} fields={fieldsForRules} onChange={(x) => update((d) => { d.pages[pageIdx]!.sections[si] = x; })} />
@@ -317,18 +319,16 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
                 {sec.fields.map((f, fi) => (
                   <div
                     key={f.id}
-                    className={`field-item ${selected === f.id ? 'selected' : ''} ${f.active === false ? 'inactive' : ''}`}
-                    draggable={editable}
-                    onDragStart={() => setDrag({ s: si, f: fi })}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => { e.stopPropagation(); onDrop(e, { s: si, f: fi }); }}
+                    className={`field-item ${selected === f.id ? 'selected' : ''} ${f.active === false ? 'inactive' : ''} ${fieldDrag.cls(fi, si)}`}
+                    {...fieldDrag.row(fi, si)}
+                    {...fieldDrag.handle(fi, si)}
                     onClick={() => { setSelected(f.id); setPanel('field'); }}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => { if (e.key === 'Enter') { setSelected(f.id); setPanel('field'); } }}
                     aria-label={`${f.label} (${TYPE_LABEL[f.type]})`}
                   >
-                    {editable ? <span className="drag-handle" aria-hidden="true">⋮⋮</span> : null}
+                    {editable ? <DragGrip /> : null}
                     <span className="grow">
                       <strong>{f.label || f.key}</strong> {f.required ? <span className="req">*</span> : null}
                       <span className="small muted"> · {TYPE_LABEL[f.type]} · <span className="mono">{f.key}</span></span>
@@ -631,6 +631,7 @@ function OptionsEditor({ field: f, fields, masters, onChange, publishedValues }:
   const fromMaster = !!f.optionsSource;
   const opts = f.options ?? [];
   const setOpts = (o: NonNullable<FieldDef['options']>) => onChange({ ...f, options: o });
+  const optionDrag = useDragSort((from, to) => setOpts(moved(opts, from, to)));
   const [bulk, setBulk] = useState('');
   return (
     <div className="stack tight">
@@ -657,11 +658,13 @@ function OptionsEditor({ field: f, fields, masters, onChange, publishedValues }:
       ) : (
         <>
           {opts.map((o, i) => (
-            <div key={i} className="row" style={{ flexWrap: 'nowrap', gap: 4 }}>
+            <div key={i} className={`row ${optionDrag.cls(i)}`} style={{ flexWrap: 'nowrap', gap: 4 }} {...optionDrag.row(i)}>
+              <DragGrip {...optionDrag.handle(i)} />
               <input className="inp" aria-label="Label" value={o.label} onChange={(e) => setOpts(opts.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
               <input className="inp mono" aria-label="Stored value" style={{ width: 110 }} value={o.value} onChange={(e) => setOpts(opts.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
               <label className="check small" title="Active"><input type="checkbox" checked={o.active !== false} onChange={(e) => setOpts(opts.map((x, j) => (j === i ? { ...x, active: e.target.checked ? undefined : false } : x)))} /></label>
-              <button className="btn icon" aria-label="Up" disabled={i === 0} onClick={() => { const n = [...opts]; [n[i - 1], n[i]] = [n[i]!, n[i - 1]!]; setOpts(n); }}>↑</button>
+              <button className="btn icon" aria-label="Up" disabled={i === 0} onClick={() => setOpts(moved(opts, i, i - 1))}>↑</button>
+              <button className="btn icon" aria-label="Down" disabled={i === opts.length - 1} onClick={() => setOpts(moved(opts, i, i + 1))}>↓</button>
               <button
                 className="btn icon danger"
                 aria-label="Remove"
@@ -713,12 +716,14 @@ function LocationEditor({ field: f, masters, onChange }: { field: FieldDef; mast
 function RepeaterEditor({ field: f, onChange }: { field: FieldDef; onChange: (f: FieldDef) => void }) {
   const r = f.repeater ?? { fields: [] };
   const set = (patch: Partial<typeof r>) => onChange({ ...f, repeater: { ...r, ...patch } });
+  const childDrag = useDragSort((from, to) => set({ fields: moved(r.fields, from, to) }));
   return (
     <div className="stack tight">
       <span className="label">Fields of each entry</span>
       {r.fields.map((c, i) => (
-        <div key={c.id} className="section-box stack tight">
+        <div key={c.id} className={`section-box stack tight ${childDrag.cls(i)}`} {...childDrag.row(i)}>
           <div className="row" style={{ flexWrap: 'nowrap', gap: 4 }}>
+            {r.fields.length > 1 ? <DragGrip {...childDrag.handle(i)} /> : null}
             <input className="inp" aria-label="Label" value={c.label} onChange={(e) => set({ fields: r.fields.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })} />
             <select className="inp" aria-label="Type" style={{ width: 130 }} value={c.type} onChange={(e) => set({ fields: r.fields.map((x, j) => (j === i ? { ...x, type: e.target.value as FieldType, options: ['select', 'radio'].includes(e.target.value) ? (x.options ?? [{ value: 'a', label: 'A' }]) : undefined } : x)) })}>
               {REPEATER_CHILD_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}

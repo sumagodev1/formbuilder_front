@@ -31,8 +31,9 @@
   --blue-bg: #e2f2f3;
   --radius: 10px;
   --shadow: 0 2px 4px rgba(90, 50, 20, 0.05), 0 6px 16px rgba(90, 50, 20, 0.08);
-  --font: 'Noto Sans', 'Noto Sans Devanagari', 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
-  --mono: 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  /* One font everywhere (components/fonts.ts): Montserrat, with Noto Sans Devanagari for Hindi and Marathi. */
+  --font: 'Montserrat', 'Noto Sans Devanagari', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+  --mono: var(--font);
   font-family: var(--font);
   color: var(--text);
   font-size: 14.5px;
@@ -53,6 +54,18 @@ input,
 select,
 textarea {
   font: inherit;
+}
+/* Codes, keys and links are in the same font as everything else (browsers would use a monospace one). */
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--mono);
+}
+/* The rich text editor (its toolbar and the text being written). */
+html:root {
+  --ck-font-face: var(--font);
+  --ck-content-font-family: var(--font);
 }
 :focus-visible {
   outline: 2px solid var(--primary);
@@ -146,6 +159,14 @@ p {
   text-decoration: none;
   white-space: nowrap;
   min-height: 36px;
+  max-width: 100%;
+}
+/* On a phone a long button label wraps instead of running past the screen. */
+@media (max-width: 760px) {
+  .btn {
+    white-space: normal;
+    text-align: center;
+  }
 }
 .btn:hover {
   background: var(--surface-2);
@@ -285,6 +306,11 @@ textarea.inp {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px 16px;
 }
+/* A full-width field of a two- or three-column grid: all its columns (span 6 would add empty columns and squeeze the rest). */
+.grid2 > .w-full,
+.grid3 > .w-full {
+  grid-column: 1 / -1;
+}
 @media (max-width: 760px) {
   .w-half,
   .w-third {
@@ -336,7 +362,8 @@ textarea.inp {
 }
 .card.flush {
   padding: 0;
-  overflow: hidden;
+  /* A table wider than the screen scrolls sideways instead of being cut off. */
+  overflow: auto;
 }
 .card-head {
   display: flex;
@@ -612,7 +639,7 @@ button.stat.active {
   background: var(--border);
   border-radius: 999px;
   overflow: hidden;
-  min-width: 60px;
+  min-width: 36px;
 }
 .progress > span {
   display: block;
@@ -699,7 +726,16 @@ button.stat.active {
 }
 .kv dd {
   margin: 0;
+  min-width: 0;
   word-break: break-word;
+}
+.kv dd .inp {
+  max-width: 100%;
+}
+/* A narrow side panel: shorter labels column. */
+.kv.compact {
+  grid-template-columns: minmax(72px, 110px) minmax(0, 1fr);
+  gap: 8px 12px;
 }
 .chips {
   display: flex;
@@ -891,6 +927,12 @@ button.stat.active {
   cursor: grab;
   color: var(--muted);
   user-select: none;
+  letter-spacing: -2px;
+  padding: 0 4px 0 0;
+  line-height: 1;
+}
+.drag-handle:hover {
+  color: var(--primary);
 }
 .section-box {
   border: 1px dashed var(--border-strong);
@@ -1336,6 +1378,7 @@ button.stat.active {
   height: 40px;
 }
 .wb-list {
+  grid-template-columns: minmax(0, 1fr);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -1343,6 +1386,7 @@ button.stat.active {
   gap: 6px;
 }
 .wb-list li {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1370,6 +1414,12 @@ button.stat.active {
   cursor: pointer;
   padding: 2px 0;
   color: var(--text);
+}
+.wb-name > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .wb-name strong {
   max-width: 100%;
@@ -1441,6 +1491,7 @@ button.stat.active {
   padding: 0 4px;
 }
 .wb-items {
+  grid-template-columns: minmax(0, 1fr);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -1779,4 +1830,370 @@ body .ck.ck-balloon-panel.ck-powered-by-balloon {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 6px 12px;
+}
+
+/* Filters of the applications listing */
+.multi-filter {
+  position: relative;
+}
+.multi-filter-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 180px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.multi-filter-toggle .grow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.multi-filter-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 30;
+  margin-top: 4px;
+  min-width: 220px;
+  max-height: 280px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+.filter-table td {
+  vertical-align: middle;
+}
+.filter-table tr.filter-off td {
+  color: var(--muted);
+}
+.filter-check {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+
+/* Drag and drop to reorder (components/DragSort.tsx): what is picked up, and a line where it will land. */
+[data-drag-handle][draggable='true'] {
+  cursor: grab;
+}
+[data-drag-handle][draggable='true']:active {
+  cursor: grabbing;
+}
+[data-drag-row].drag-source,
+[data-drag-handle].drag-source {
+  opacity: 0.45;
+}
+[data-drag-row].drop-before {
+  box-shadow: 0 -3px 0 0 var(--primary);
+}
+[data-drag-row].drop-after {
+  box-shadow: 0 3px 0 0 var(--primary);
+}
+tr[data-drag-row].drop-before,
+tr[data-drag-row].drop-after {
+  box-shadow: none;
+}
+tr[data-drag-row].drop-before > td {
+  box-shadow: inset 0 3px 0 0 var(--primary);
+}
+tr[data-drag-row].drop-after > td {
+  box-shadow: inset 0 -3px 0 0 var(--primary);
+}
+.section-box.drop-into {
+  border-color: var(--primary);
+  background: var(--primary-050);
+}
+.page-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+}
+.page-row > button {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------------------------------ subscription plans */
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+/* Cards side by side in a grid: no stacking gap above the second one. */
+.plan-grid > .card + .card {
+  margin-top: 0;
+}
+.plan-card p {
+  margin: 0;
+}
+.plan-card.cancelled {
+  background: var(--surface-2);
+}
+.plan-card.cancelled .plan-name,
+.plan-card.cancelled .plan-price {
+  color: var(--muted);
+}
+.plan-card .card-head {
+  margin-bottom: 2px;
+}
+.plan-name {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-price {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--primary-600);
+}
+.plan-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.plan-features {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 4px 14px;
+  font-size: 13.5px;
+}
+.plan-features.compact {
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 13px;
+}
+.plan-features li {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+}
+.plan-features li > span[aria-hidden] {
+  font-weight: 700;
+  width: 14px;
+  flex: none;
+}
+.plan-features li.on > span[aria-hidden] {
+  color: var(--green);
+}
+.plan-features li.off {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+.plan-features li.off > span[aria-hidden] {
+  color: var(--red);
+  text-decoration: none;
+}
+.plan-highlights {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.plan-price-grid,
+.plan-limit-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.plan-module-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 10px 16px;
+}
+.plan-module {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  min-width: 0;
+}
+.plan-module .block-line {
+  display: block;
+  font-weight: 400;
+}
+.reminder-chip {
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+}
+.reminder-chip .link {
+  font-size: 12px;
+  line-height: 1;
+  padding: 2px 4px;
+}
+.plan-summary {
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.plan-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.usage-list {
+  display: grid;
+  gap: 12px;
+}
+.usage-head {
+  margin-bottom: 4px;
+  flex-wrap: nowrap;
+}
+.usage-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.usage .progress {
+  height: 8px;
+}
+.usage.high .progress > span {
+  background: var(--amber);
+}
+.usage.full .progress > span {
+  background: var(--red);
+}
+.usage.full .usage-head strong {
+  color: var(--red);
+}
+@media (max-width: 900px) {
+  .plan-price-grid,
+  .plan-limit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .plan-price-grid,
+  .plan-limit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Activate / deactivate: an on/off switch (role="switch") with its state written beside it. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.switch[aria-checked='true'] {
+  color: var(--green);
+}
+.switch .track {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background 0.15s;
+}
+.switch .track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.15s;
+}
+.switch[aria-checked='true'] .track {
+  background: var(--green);
+}
+.switch[aria-checked='true'] .track::after {
+  transform: translateX(16px);
+}
+.switch:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.switch:focus-visible {
+  outline: none;
+}
+.switch:focus-visible .track {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+/* An inactive plan: not offered for now. */
+.plan-card.inactive {
+  border-style: dashed;
+}
+.plan-card.inactive .plan-price {
+  color: var(--muted);
+}
+.plan-active-line {
+  gap: 12px;
+}
+
+/* Plan modules, under the sections of the workspace sidebar. */
+.plan-section-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 6px;
+}
+.plan-feature-groups {
+  display: grid;
+  gap: 14px;
+}
+.plan-module-section + .plan-module-section {
+  margin-top: 16px;
+}
+.plan-module.always {
+  background: var(--surface-2);
+}
+.plan-module.always input {
+  cursor: not-allowed;
+}
+/* On plan cards: every module in two columns, read down like the sidebar. */
+.plan-features.compact {
+  display: block;
+  columns: 2;
+  column-gap: 12px;
+  font-size: 12.5px;
+}
+.plan-features.compact li {
+  break-inside: avoid;
+  padding: 1px 0;
+}
+.plan-features .plan-feature-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

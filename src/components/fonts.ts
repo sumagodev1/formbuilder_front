@@ -1,31 +1,24 @@
-/* The fonts a project may choose for branding and its website (an allow-list; the API refuses any other) and how to load them. */
-const FAMILIES: Record<string, { family: string; css: string }> = {
-  inter: { family: 'Inter', css: "'Inter', sans-serif" },
-  roboto: { family: 'Roboto', css: "'Roboto', sans-serif" },
-  'open-sans': { family: 'Open Sans', css: "'Open Sans', sans-serif" },
-  lato: { family: 'Lato', css: "'Lato', sans-serif" },
-  'noto-sans': { family: 'Noto Sans', css: "'Noto Sans', 'Noto Sans Devanagari', sans-serif" },
-  poppins: { family: 'Poppins', css: "'Poppins', sans-serif" },
-  merriweather: { family: 'Merriweather', css: "'Merriweather', Georgia, serif" },
-  montserrat: { family: 'Montserrat', css: "'Montserrat', sans-serif" },
-  'playfair-display': { family: 'Playfair Display', css: "'Playfair Display', Georgia, serif" },
-  nunito: { family: 'Nunito', css: "'Nunito', sans-serif" },
-  raleway: { family: 'Raleway', css: "'Raleway', sans-serif" },
-};
+/*
+ * The one font of the platform: every page (the workspace, the Super Admin console, public forms and project websites)
+ * uses Montserrat. Hindi and Marathi text falls back to Noto Sans Devanagari, which Montserrat does not cover.
+ *
+ * index.html loads both for the page; `loadFont` loads them into another document too (a website preview renders in a
+ * frame of its own). Projects could choose a font earlier (branding, form appearance, website theme): a stored choice is
+ * kept but no longer applied, so every page looks the same.
+ */
+export const FONT_FAMILY = "'Montserrat', 'Noto Sans Devanagari', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif";
+export const FONT_NAME = 'Montserrat';
+export const FONT_URL = 'https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300..800;1,300..800&family=Noto+Sans+Devanagari:wght@400..700&display=swap';
+const LINK_ID = 'font-montserrat';
 
-export const FONT_NAMES: Record<string, string> = { system: 'System default', ...Object.fromEntries(Object.entries(FAMILIES).map(([k, v]) => [k, v.family])) };
-
-/* The CSS font-family of a font (undefined = the platform's own). Loads its stylesheet once into `doc` (default: this page). */
-export function brandFont(key: string | null | undefined, doc: Document | null = typeof document === 'undefined' ? null : document): string | undefined {
-  const f = key ? FAMILIES[key] : undefined;
-  if (!f) return undefined;
-  const id = `font-${key}`;
-  if (doc && !doc.getElementById(id)) {
+/* Loads the font into `doc` once (default: this page) and returns its CSS font-family. */
+export function loadFont(doc: Document | null = typeof document === 'undefined' ? null : document): string {
+  if (doc && !doc.getElementById(LINK_ID)) {
     const link = doc.createElement('link');
-    link.id = id;
+    link.id = LINK_ID;
     link.rel = 'stylesheet';
-    link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f.family).replace(/%20/g, '+')}:wght@400;500;600;700;800&display=swap`;
+    link.href = FONT_URL;
     doc.head.appendChild(link);
   }
-  return f.css;
+  return FONT_FAMILY;
 }

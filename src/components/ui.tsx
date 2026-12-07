@@ -12,7 +12,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { ApiError } from '../api';
+import { ApiError, fieldKey } from '../api';
 
 /* ----------------------------------------------------------------------------------------------------- async data */
 
@@ -91,16 +91,24 @@ export function Notice({ tone = 'info', children }: { tone?: 'info' | 'ok' | 'wa
   );
 }
 
-/* An API error as people read it: the message, field details, and the dependencies that block a deletion. */
-export function ErrorBox({ error }: { error: unknown }) {
+/*
+ * An API error as people read it: the message, field details, and the dependencies that block a deletion. `inline` names
+ * the fields whose errors the form shows below the field itself (bare names: name, admin.email): those are not repeated
+ * here, so each message appears once. What is left is about the request as a whole.
+ */
+export function ErrorBox({ error, inline }: { error: unknown; inline?: string[] }) {
   if (!error) return null;
   const e = error instanceof ApiError ? error : null;
   const deps = (e?.info as { dependencies?: { type: string; count: number }[] } | undefined)?.dependencies;
   const issues = (e?.info as { issues?: { path: string; message: string }[] } | undefined)?.issues;
-  const details = issues ? issues.map((i) => i.message) : (e?.details ?? []).map((d) => d.message);
+  const all = e?.details ?? [];
+  const rest = inline ? all.filter((d) => !d.field || !inline.includes(fieldKey(d.field))) : all;
+  const details = issues ? issues.map((i) => i.message) : rest.map((d) => d.message);
+  /* Every problem is shown at its field: only a pointer to them. */
+  const onlyFields = !issues && all.length > 0 && rest.length === 0;
   return (
     <Notice tone="error">
-      <strong>{error instanceof Error ? error.message : 'Something went wrong'}</strong>
+      <strong>{onlyFields ? 'Some fields need correcting. See the messages below them.' : error instanceof Error ? error.message : 'Something went wrong'}</strong>
       {deps?.length ? (
         <ul>
           {deps.map((d) => (
@@ -278,6 +286,7 @@ export function Confirm({
   title,
   children,
   confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
   danger,
   onConfirm,
   onClose,
@@ -285,6 +294,8 @@ export function Confirm({
   title: string;
   children: ReactNode;
   confirmLabel?: string;
+  /* The button that closes without doing anything ("Keep plan" when the action is itself called cancel). */
+  cancelLabel?: string;
   danger?: boolean;
   onConfirm: () => Promise<void>;
   onClose: () => void;
@@ -298,7 +309,7 @@ export function Confirm({
       actions={
         <>
           <button className="btn" onClick={onClose} disabled={busy}>
-            Cancel
+            {cancelLabel}
           </button>
           <button
             className={`btn ${danger ? 'danger solid' : 'primary'}`}

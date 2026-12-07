@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { useToast } from '../components/ui';
+import { daysLeftText } from '../components/plan-ui';
+import { fmtDate, useToast } from '../components/ui';
+import { featureIncluded } from '../engine';
 import { usePlatformInfo } from '../platform';
-import { useStaff } from './session';
+import { useStaff, type ProjectContext } from './session';
 
 /*
  * The workspace shell: the project switcher, a sidebar that shows only what the member's permissions allow, and the page.
@@ -13,41 +15,54 @@ interface Item {
   label: string;
   any: string[];
   end?: boolean;
+  /* Its module of subscription plans (every sidebar page has one): hidden when the project's plan leaves it out. */
+  feature?: string;
+  /* Shown only when the project has a plan. */
+  withPlan?: boolean;
 }
-const SECTIONS: { title: string; items: Item[] }[] = [
+export const SECTIONS: { title: string; items: Item[] }[] = [
   {
     title: 'Overview',
     items: [
-      { to: '/manage', label: 'Dashboard', any: ['dashboard.view'], end: true },
-      { to: '/manage/applications', label: 'Applications', any: ['applications.view'] },
-      { to: '/manage/progress', label: 'Form progress', any: ['progress.view'] },
-      { to: '/manage/reports', label: 'Reports & analytics', any: ['reports.view'] },
+      { to: '/manage', label: 'Dashboard', any: ['dashboard.view'], end: true, feature: 'dashboard' },
+      { to: '/manage/applications', label: 'Applications', any: ['applications.view'], feature: 'applications' },
+      { to: '/manage/progress', label: 'Form progress', any: ['progress.view'], feature: 'progress' },
+      { to: '/manage/reports', label: 'Reports & analytics', any: ['reports.view'], feature: 'reports' },
     ],
   },
   {
     title: 'Build',
     items: [
-      { to: '/manage/forms', label: 'Forms', any: ['forms.view'] },
-      { to: '/manage/scheduling', label: 'Scheduling', any: ['forms.view'] },
-      { to: '/manage/masters', label: 'Master data', any: ['masters.view'] },
-      { to: '/manage/website', label: 'Website', any: ['branding.view', 'branding.edit'] },
-      { to: '/manage/branding', label: 'Form branding', any: ['branding.view', 'branding.edit'] },
-      { to: '/manage/dashboard-settings', label: 'Dashboard settings', any: ['applications.view'] },
-      { to: '/manage/notifications', label: 'Notifications', any: ['notifications.view'] },
+      { to: '/manage/forms', label: 'Forms', any: ['forms.view'], feature: 'forms' },
+      { to: '/manage/scheduling', label: 'Scheduling', any: ['forms.view'], feature: 'scheduling' },
+      { to: '/manage/masters', label: 'Master data', any: ['masters.view'], feature: 'master_data' },
+      { to: '/manage/website', label: 'Website', any: ['branding.view', 'branding.edit'], feature: 'website' },
+      { to: '/manage/branding', label: 'Form branding', any: ['branding.view', 'branding.edit'], feature: 'branding' },
+      { to: '/manage/dashboard-settings', label: 'Dashboard settings', any: ['applications.view'], feature: 'dashboard_settings' },
+      { to: '/manage/notifications', label: 'Notifications', any: ['notifications.view'], feature: 'notifications' },
     ],
   },
   {
     title: 'Administration',
     items: [
-      { to: '/manage/users', label: 'Users', any: ['users.view'] },
-      { to: '/manage/roles', label: 'Roles & permissions', any: ['roles.view'] },
-      { to: '/manage/activity', label: 'Activity log', any: ['audit.view'] },
-      { to: '/manage/trash', label: 'Trash', any: ['applications.restore', 'applications.purge'] },
-      { to: '/manage/exports', label: 'Exports', any: ['applications.export'] },
-      { to: '/manage/settings', label: 'Settings', any: ['settings.view'] },
+      { to: '/manage/users', label: 'Users', any: ['users.view'], feature: 'users' },
+      { to: '/manage/roles', label: 'Roles & permissions', any: ['roles.view'], feature: 'custom_roles' },
+      { to: '/manage/activity', label: 'Activity log', any: ['audit.view'], feature: 'activity_log' },
+      { to: '/manage/trash', label: 'Trash', any: ['applications.restore', 'applications.purge'], feature: 'trash' },
+      { to: '/manage/exports', label: 'Exports', any: ['applications.export'], feature: 'exports' },
+      { to: '/manage/settings', label: 'Settings', any: ['settings.view'], feature: 'settings' },
+      { to: '/manage/subscription', label: 'Subscription', any: ['settings.view'], withPlan: true },
     ],
   },
 ];
+
+/* A sidebar link: a permission of the member, and a module of the project's plan (if it has a plan). */
+export const navVisible = (i: Item, plan: ProjectContext['plan'], can: (permission: string) => boolean) =>
+  i.any.some((p) => can(p)) && (!i.feature || featureIncluded(plan?.features, i.feature)) && (!i.withPlan || !!plan);
+
+/* Where the workspace opens: the dashboard, else the first page of the sidebar the member may see. */
+export const firstPage = (plan: ProjectContext['plan'], can: (permission: string) => boolean) =>
+  SECTIONS.flatMap((s) => s.items).find((i) => navVisible(i, plan, can))?.to ?? null;
 
 export function WorkspaceLayout() {
   const brand = usePlatformInfo();
@@ -56,7 +71,9 @@ export function WorkspaceLayout() {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const ctx = s.context!;
-  const visible = (i: Item) => i.any.some((p) => s.can(p));
+  const visible = (i: Item) => navVisible(i, ctx.plan, s.can);
+  /* The plan expires within 30 days: every member sees it. */
+  const left = ctx.plan && ctx.project.expires_at ? Math.ceil((new Date(ctx.project.expires_at).getTime() - Date.now()) / 86_400_000) : null;
   return (
     <div className="shell">
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Workspace">
@@ -130,6 +147,12 @@ export function WorkspaceLayout() {
           </div>
         </header>
         <div className="content" key={s.generation}>
+          {left !== null && left <= 30 ? (
+            <div className="notice warn mb plan-banner" role="status">
+              Your <strong>{ctx.plan!.name}</strong> subscription expires on <strong>{fmtDate(ctx.project.expires_at, false)}</strong> ({daysLeftText({ expired: false, daysLeft: left })}). Contact the platform administrator to renew it.
+              {s.can('settings.view') ? <> <NavLink to="/manage/subscription">See the subscription</NavLink></> : null}
+            </div>
+          ) : null}
           <Outlet />
         </div>
       </div>

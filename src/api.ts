@@ -51,12 +51,14 @@ export class ApiError extends Error {
     const out: Record<string, string> = {};
     for (const d of this.details) {
       if (!d.field) continue;
-      const key = d.field.replace(/^(body|query|answers|schema)\./, '');
-      out[key] ??= d.message;
+      out[fieldKey(d.field)] ??= d.message;
     }
     return out;
   }
 }
+
+/* The bare name of a field error: body.admin.email → admin.email. */
+export const fieldKey = (field: string) => field.replace(/^(body|query|answers|schema)\./, '');
 
 /* Called on a 401 of a realm: its token is gone. */
 const unauthorized = new Map<string, () => void>();

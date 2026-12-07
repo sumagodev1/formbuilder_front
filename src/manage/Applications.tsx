@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, openLink, type PageMeta } from '../api';
 import { Badge, Confirm, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, Progress, Spinner, StageBadge, fmtDate, useAsync, useToast } from '../components/ui';
-import type { AnswerValue, Answers, FormSchema, MasterData } from '../engine';
+import type { AnswerValue, Answers, FilterType, FormSchema, MasterData } from '../engine';
 import { FormRenderer } from '../forms/FormRenderer';
 import { CARD_INFO, cardValue, type DashboardData } from './Dashboard';
+import { FilterSettingsDialog, type FilterConf } from './FilterSettings';
 import { Card } from './Layout';
 import { FormPicker, sapi, useFormParam, useForms } from './common';
 import { useStaff } from './session';
@@ -26,7 +27,7 @@ export interface DashConfig {
   pageSize: number;
   layout: 'table' | 'cards';
   searchFields: string[];
-  filters: { key: string; type: string }[];
+  filters: { key: string; type: FilterType }[];
   cards: string[];
   charts: { key: string; type: string; title?: string }[];
 }
@@ -55,6 +56,9 @@ interface Filter {
   op: string;
   value?: string | number | (string | number)[];
 }
+
+/* The filter operations each type of filter sets. */
+const FILTER_OPS: Record<FilterType, string[]> = { option: ['eq'], multi: ['in'], text: ['contains'], range: ['gte', 'lte'], date: ['gte', 'lte'], presence: ['empty', 'notEmpty'], status: [] };
 
 const STAGES = [
   ['', 'All'],
@@ -112,6 +116,7 @@ export default function ApplicationsPage({ trash = false }: { trash?: boolean })
   const [searchText, setSearchText] = useState(search);
   const [layout, setLayout] = useState<'table' | 'cards' | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [customizing, setCustomizing] = useState(false);
   const [confirm, setConfirm] = useState<{ row: Row; action: 'restore' | 'purge' } | null>(null);
   const setParam = (patch: Record<string, string | null>) =>
     setParams((p) => {
@@ -194,8 +199,9 @@ export default function ApplicationsPage({ trash = false }: { trash?: boolean })
             <button className={`btn sm ${currentLayout === 'table' ? 'primary' : ''}`} onClick={() => setLayout('table')}>Table</button>
             <button className={`btn sm ${currentLayout === 'cards' ? 'primary' : ''}`} onClick={() => setLayout('cards')}>Cards</button>
           </div>
+          {!trash && meta ? <button className="btn sm" onClick={() => setCustomizing(true)}>Customize filters</button> : null}
         </div>
-        {config && formId ? <Filters formId={formId} config={config} fields={fields} value={filters} onChange={(f) => setParam({ filters: f.length ? JSON.stringify(f) : null })} /> : null}
+        {config && formId && meta ? <Filters formId={formId} config={config} fields={fields} systemColumns={meta.systemColumns} value={filters} onChange={(f) => setParam({ filters: f.length ? JSON.stringify(f) : null })} /> : null}
       </div>
       <ErrorBox error={list.error} />
       {!list.data ? <Spinner /> : !list.data.rows.length ? (
@@ -206,7 +212,7 @@ export default function ApplicationsPage({ trash = false }: { trash?: boolean })
             {list.data.rows.map((r) => (
               <button key={r.id} className="card" style={{ textAlign: 'left', cursor: 'pointer', margin: 0 }} onClick={() => navigate(`/manage/applications/${r.id}`)}>
                 <div className="row between"><strong>{r.number ?? 'Draft'}</strong><StageBadge stage={r.stage} /></div>
-                <dl className="kv mt" style={{ gridTemplateColumns: '110px 1fr' }}>
+                <dl className="kv compact mt">
                   {columns.filter((c) => !c.key.startsWith('@')).slice(0, 5).map((c) => <Fragment key={c.key}><dt>{labelOf(c.key)}</dt><dd>{r.values[c.key] || '—'}</dd></Fragment>)}
                 </dl>
                 <div className="mt"><Progress value={r.progressPercent} /></div>
@@ -253,6 +259,19 @@ export default function ApplicationsPage({ trash = false }: { trash?: boolean })
           <Pager meta={list.data.meta} onPage={(p) => setParam({ page: String(p) })} onLimit={(n) => setParam({ limit: String(n) })} />
         </div>
       )}
+      {customizing && formId ? (
+        <FilterSettingsDialog
+          formId={formId}
+          onClose={() => setCustomizing(false)}
+          onSaved={(next: FilterConf[]) => {
+            setCustomizing(false);
+            /* Filters in use that the new set no longer shows would keep applying unseen: they are dropped. */
+            const kept = filters.filter((x) => next.some((n) => n.key === x.key && FILTER_OPS[n.type].includes(x.op)));
+            if (kept.length !== filters.length) setParam({ filters: kept.length ? JSON.stringify(kept) : null });
+            list.reload();
+          }}
+        />
+      ) : null}
       {exporting && meta && formId ? <ExportDialog formId={formId} fields={fields} systemColumns={meta.systemColumns} defaultColumns={columns.map((c) => c.key)} criteria={{ stage: stage || undefined, search: search || undefined, filters }} onClose={() => setExporting(false)} /> : null}
       {confirm ? (
         <Confirm
@@ -274,8 +293,11 @@ export default function ApplicationsPage({ trash = false }: { trash?: boolean })
   );
 }
 
-/* Filters of the configuration: options from the values present (counted in the member's own scope). */
-function Filters({ formId, config, fields, value, onChange }: { formId: string; config: DashConfig; fields: ListField[]; value: Filter[]; onChange: (f: Filter[]) => void }) {
+/*
+ * Filters of the configuration, each as its type says: a dropdown of the values received (one or several), a text box, a
+ * number or date range, or answered / not answered. Options are counted in the member's own scope.
+ */
+function Filters({ formId, config, fields, systemColumns, value, onChange }: { formId: string; config: DashConfig; fields: ListField[]; systemColumns: { key: string; label: string }[]; value: Filter[]; onChange: (f: Filter[]) => void }) {
   const usable = config.filters.filter((f) => f.key !== '@stage' && (f.key.startsWith('@') || fields.some((x) => x.key === f.key && ['view', 'edit'].includes(x.level))));
   if (!usable.length) return null;
   const get = (key: string, op?: string) => value.find((f) => f.key === key && (!op || f.op === op));
@@ -286,9 +308,22 @@ function Filters({ formId, config, fields, value, onChange }: { formId: string; 
   return (
     <div className="row mt" style={{ alignItems: 'flex-end' }}>
       {usable.map((f) => {
-        const field = fields.find((x) => x.key === f.key);
-        const label = field?.label ?? f.key;
+        const label = systemColumns.find((c) => c.key === f.key)?.label ?? fields.find((x) => x.key === f.key)?.label ?? f.key;
         if (f.type === 'option') return <OptionFilter key={f.key} formId={formId} fieldKey={f.key} label={label} value={(get(f.key, 'eq')?.value as string) ?? ''} onChange={(v) => put(f.key, 'eq', v || null)} />;
+        if (f.type === 'multi') return <MultiFilter key={f.key} formId={formId} fieldKey={f.key} label={label} value={((get(f.key, 'in')?.value as string[] | undefined) ?? []).map(String)} onChange={(v) => put(f.key, 'in', v.length ? v : null)} />;
+        if (f.type === 'presence') {
+          const current = get(f.key, 'notEmpty') ? 'notEmpty' : get(f.key, 'empty') ? 'empty' : '';
+          return (
+            <div key={f.key} className="field">
+              <span className="label">{label}</span>
+              <select className="inp" style={{ width: 180 }} aria-label={label} value={current} onChange={(e) => onChange([...value.filter((x) => !(x.key === f.key && (x.op === 'empty' || x.op === 'notEmpty'))), ...(e.target.value ? [{ key: f.key, op: e.target.value }] : [])])}>
+                <option value="">All</option>
+                <option value="notEmpty">Answered</option>
+                <option value="empty">Not answered</option>
+              </select>
+            </div>
+          );
+        }
         if (f.type === 'range' || f.type === 'date') {
           const t = f.type === 'date' ? 'date' : 'number';
           const conv = (v: string) => (v === '' ? null : t === 'number' ? Number(v) : v);
@@ -303,27 +338,76 @@ function Filters({ formId, config, fields, value, onChange }: { formId: string; 
             </div>
           );
         }
-        return (
-          <div key={f.key} className="field">
-            <span className="label">{label}</span>
-            <input className="inp" style={{ width: 180 }} aria-label={label} defaultValue={String(get(f.key, 'contains')?.value ?? '')} onBlur={(e) => put(f.key, 'contains', e.target.value || null)} />
-          </div>
-        );
+        return <TextFilter key={f.key} label={label} value={String(get(f.key, 'contains')?.value ?? '')} onChange={(v) => put(f.key, 'contains', v || null)} />;
       })}
       {value.length ? <button className="btn sm ghost" onClick={() => onChange([])}>Clear filters</button> : null}
     </div>
   );
 }
 
-function OptionFilter({ formId, fieldKey, label, value, onChange }: { formId: string; fieldKey: string; label: string; value: string; onChange: (v: string) => void }) {
+/* The values received for a field (or the review statuses in use), with how many applications have each. */
+function useValues(formId: string, fieldKey: string) {
   const opts = useAsync(async () => (await sapi<{ data: { value: string | null; label: string; count: number }[] }>('/manage/reports/group', { query: { formId, key: fieldKey } }).catch(() => ({ data: { data: [] } }))).data.data, [formId, fieldKey]);
+  return (opts.data ?? []).filter((o): o is { value: string; label: string; count: number } => o.value !== null);
+}
+
+function OptionFilter({ formId, fieldKey, label, value, onChange }: { formId: string; fieldKey: string; label: string; value: string; onChange: (v: string) => void }) {
+  const opts = useValues(formId, fieldKey);
   return (
     <div className="field">
       <span className="label">{label}</span>
       <select className="inp" style={{ width: 180 }} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">All</option>
-        {(opts.data ?? []).filter((o) => o.value !== null).map((o) => <option key={o.value!} value={o.value!}>{o.label} ({o.count})</option>)}
+        {opts.map((o) => <option key={o.value} value={o.value}>{o.label} ({o.count})</option>)}
       </select>
+    </div>
+  );
+}
+
+/* A dropdown where several values can be ticked: applications with any of them are listed. */
+function MultiFilter({ formId, fieldKey, label, value, onChange }: { formId: string; fieldKey: string; label: string; value: string[]; onChange: (v: string[]) => void }) {
+  const opts = useValues(formId, fieldKey);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('mousedown', outside);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  const names = value.map((v) => opts.find((o) => o.value === v)?.label ?? v);
+  return (
+    <div className="field multi-filter" ref={box}>
+      <span className="label">{label}</span>
+      <button type="button" className="inp multi-filter-toggle" aria-haspopup="true" aria-expanded={open} aria-label={`${label}: ${value.length ? names.join(', ') : 'All'}`} onClick={() => setOpen(!open)}>
+        <span className="grow">{!value.length ? 'All' : value.length === 1 ? names[0] : `${value.length} selected`}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
+      {open ? (
+        <div className="multi-filter-menu" role="group" aria-label={label}>
+          {opts.length ? opts.map((o) => (
+            <label key={o.value} className="check small">
+              <input type="checkbox" checked={value.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...value, o.value] : value.filter((x) => x !== o.value))} /> {o.label} <span className="muted">({o.count})</span>
+            </label>
+          )) : <span className="small muted">No answers yet</span>}
+          {value.length ? <button type="button" className="btn sm ghost" onClick={() => onChange([])}>Clear</button> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* A text box: applies on Enter or when leaving it. */
+function TextFilter({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const apply = () => { if (text.trim() !== value) onChange(text.trim()); };
+  return (
+    <div className="field">
+      <span className="label">{label}</span>
+      <input className="inp" style={{ width: 180 }} aria-label={label} placeholder="Contains…" value={text} onChange={(e) => setText(e.target.value)} onBlur={apply} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); } }} />
     </div>
   );
 }
@@ -444,7 +528,7 @@ export function ApplicationDetailPage() {
         </div>
         <div className="stack" style={{ gridColumn: 'span 2' }}>
           <Card title="Status">
-            <dl className="kv" style={{ gridTemplateColumns: '110px 1fr' }}>
+            <dl className="kv compact">
               <dt>Candidate</dt>
               <dd>{a.candidate ? [a.candidate.name, a.candidate.email, a.candidate.mobile].filter(Boolean).join(' · ') : 'Anonymous'}</dd>
               <dt>Progress</dt>

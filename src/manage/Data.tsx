@@ -2,14 +2,16 @@ import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { assetUrl } from '../api';
+import { DragGrip, moved, useDragSort } from '../components/DragSort';
 import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, Spinner, fmtDate, useAsync, useToast, timeZones } from '../components/ui';
-import { FONT_NAMES } from '../components/fonts';
+import { FONT_NAME } from '../components/fonts';
 import type { Branding } from '../public/look';
 import { AppearanceEditor, FormLookPreview } from './Appearance';
 import { CARD_INFO } from './Dashboard';
 import { Card } from './Layout';
 import { FormPicker, sapi, useFormParam, useForms } from './common';
 import type { DashConfig, ListField } from './Applications';
+import { FilterEditor, filterCandidates, normalizeFilters } from './FilterSettings';
 import { useStaff } from './session';
 
 /* ------------------------------------------------------------------------------------------------ master data */
@@ -110,20 +112,35 @@ export function MasterListPage() {
   const [bulk, setBulk] = useState(false);
   const [del, setDel] = useState<Item | null>(null);
   const [edit, setEdit] = useState<Item | null>(null);
+  const [moveError, setMoveError] = useState<unknown>(null);
+  /* Drag and drop puts an item just before or after another; the server renumbers the list (search and pages included). */
+  const canOrder = s.can('masters.edit');
+  const itemDrag = useDragSort((from, to) => {
+    if (!items.data) return;
+    const shown = items.data.data;
+    const target = shown[to]!;
+    items.setData({ ...items.data, data: moved(shown, from, to) });
+    setMoveError(null);
+    sapi(`/manage/masters/${id}/items/${shown[from]!.id}/move`, { method: 'POST', body: { targetId: target.id, place: to > from ? 'after' : 'before' } })
+      .then(() => toast('Order saved'), setMoveError)
+      .finally(items.reload);
+  }, canOrder);
   if (!list) return lists.loading ? <Spinner /> : <ErrorBox error={new Error('List not found')} />;
   return (
     <>
       <PageHead title={list.name} sub={<><Link to="/manage/masters">Master data</Link>{list.parent_list_name ? ` · items belong to ${list.parent_list_name}` : ''}</>} actions={s.can('masters.create') ? <><button className="btn" onClick={() => setBulk(true)}>Import many</button><button className="btn primary" onClick={() => setAdding(true)}>Add item</button></> : null} />
       <div className="card mb"><input className="inp" style={{ maxWidth: 320 }} type="search" placeholder="Search label or code" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} /></div>
       <ErrorBox error={items.error} />
+      <ErrorBox error={moveError} />
       {!items.data ? <Spinner /> : (
         <div className="card flush">
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Label</th><th>Code (stored value)</th>{list.parent_list_id ? <th>Parent</th> : null}<th>Order</th><th>Status</th><th /></tr></thead>
+              <thead><tr>{canOrder ? <th style={{ width: 28 }} aria-label="Drag to reorder" /> : null}<th>Label</th><th>Code (stored value)</th>{list.parent_list_id ? <th>Parent</th> : null}<th>Order</th><th>Status</th><th /></tr></thead>
               <tbody>
-                {items.data.data.map((it) => (
-                  <tr key={it.id}>
+                {items.data.data.map((it, i) => (
+                  <tr key={it.id} className={itemDrag.cls(i)} {...itemDrag.row(i)} {...itemDrag.handle(i)}>
+                    {canOrder ? <td><DragGrip /></td> : null}
                     <td>{it.label}</td>
                     <td className="mono">{it.code}</td>
                     {list.parent_list_id ? <td>{it.parent_label ?? '—'}</td> : null}
@@ -154,16 +171,16 @@ export function MasterListPage() {
 function ItemDialog({ listId, item, parents, hasParent, onClose, onSaved }: { listId: string; item: Item | null; parents: Item[]; hasParent: boolean; onClose: () => void; onSaved: () => void }) {
   const [code, setCode] = useState(item?.code ?? '');
   const [label, setLabel] = useState(item?.label ?? '');
-  const [order, setOrder] = useState(String(item?.sort_order ?? 0));
+  const [order, setOrder] = useState(item ? String(item.sort_order) : '');
   const [parent, setParent] = useState(item?.parent_item_id ?? '');
   const [error, setError] = useState<unknown>(null);
   return (
-    <Modal title={item ? 'Edit item' : 'Add item'} onClose={onClose} actions={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={async () => { try { if (item) await sapi(`/manage/masters/${listId}/items/${item.id}`, { method: 'PATCH', body: { label, sortOrder: Number(order) || 0, ...(hasParent ? { parentItemId: parent || null } : {}) } }); else await sapi(`/manage/masters/${listId}/items`, { method: 'POST', body: { code, label, sortOrder: Number(order) || 0, parentItemId: parent || null } }); onSaved(); } catch (e) { setError(e); } }}>Save</button></>}>
+    <Modal title={item ? 'Edit item' : 'Add item'} onClose={onClose} actions={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={async () => { try { if (item) await sapi(`/manage/masters/${listId}/items/${item.id}`, { method: 'PATCH', body: { label, sortOrder: Number(order) || 0, ...(hasParent ? { parentItemId: parent || null } : {}) } }); else await sapi(`/manage/masters/${listId}/items`, { method: 'POST', body: { code, label, ...(order.trim() ? { sortOrder: Number(order) || 0 } : {}), parentItemId: parent || null } }); onSaved(); } catch (e) { setError(e); } }}>Save</button></>}>
       <div className="stack">
         <Field label="Label" required><input className="inp" value={label} onChange={(e) => { setLabel(e.target.value); if (!item && !code) setCode(''); }} /></Field>
         <Field label="Code" required hint={item ? 'The stored value never changes' : 'Stored in answers; cannot be changed later'}><input className="inp mono" value={code || (!item ? label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) : '')} disabled={!!item} onChange={(e) => setCode(e.target.value)} /></Field>
         {hasParent ? <Field label="Parent"><select className="inp" value={parent} onChange={(e) => setParent(e.target.value)}><option value="">—</option>{parents.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></Field> : null}
-        <Field label="Order"><input className="inp" type="number" value={order} onChange={(e) => setOrder(e.target.value)} /></Field>
+        <Field label="Order" hint={item ? 'Or drag the rows of the list' : 'Leave empty to add it at the end; you can also drag the rows of the list'}><input className="inp" type="number" min={0} value={order} onChange={(e) => setOrder(e.target.value)} /></Field>
         <ErrorBox error={error} />
       </div>
     </Modal>
@@ -206,9 +223,11 @@ interface Settings {
   max_submissions: number | null;
   max_users: number | null;
   max_storage_mb: number | null;
+  max_forms: number | null;
   storage_bytes: number;
   expires_at: string | null;
-  subscription_plan: string | null;
+  plan_id: string | null;
+  plan_name: string | null;
 }
 
 const BRAND_TEXT = [
@@ -283,9 +302,9 @@ export function BrandingPage() {
           <Card title="Colours and font">
             <div className="grid3">
               {COLORS.map(([k, l]) => (
-                <Field key={k} label={l}><div className="row"><input type="color" value={bs(k) || '#b5551c'} disabled={!editable} onChange={(e) => setB({ ...b, [k]: e.target.value })} aria-label={`${l} colour`} /><input className="inp mono" style={{ width: 110 }} value={bs(k)} disabled={!editable} onChange={(e) => setB({ ...b, [k]: e.target.value })} placeholder="#rrggbb" /></div></Field>
+                <Field key={k} label={l}><div className="row"><input type="color" value={bs(k) || '#b5551c'} disabled={!editable} onChange={(e) => setB({ ...b, [k]: e.target.value })} aria-label={`${l} colour`} /><input className="inp mono" style={{ flex: '1 1 80px', minWidth: 0, maxWidth: 130 }} value={bs(k)} disabled={!editable} onChange={(e) => setB({ ...b, [k]: e.target.value })} placeholder="#rrggbb" /></div></Field>
               ))}
-              <Field label="Font"><select className="inp" disabled={!editable} value={bs('font') || 'system'} onChange={(e) => setB({ ...b, font: e.target.value })}>{data.data.fonts.map((f) => <option key={f} value={f}>{FONT_NAMES[f] ?? f}</option>)}</select></Field>
+              <Field label="Font" hint="The same on every page of the platform"><input className="inp" value={FONT_NAME} readOnly disabled aria-readonly="true" /></Field>
             </div>
           </Card>
           <Card title="Appearance of the form">
@@ -322,17 +341,19 @@ export function DashboardSettingsPage() {
   const data = useAsync(async () => (formId ? (await sapi<{ config: DashConfig; source: string; projectConfig: DashConfig; fields: ListField[]; systemColumns: { key: string; label: string }[] }>('/manage/dashboard-config', { query: { formId } })).data : null), [formId]);
   const [c, setC] = useState<DashConfig | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const columnDrag = useDragSort((from, to) => setC((x) => x && { ...x, columns: moved(x.columns, from, to) }));
   useEffect(() => {
-    if (data.data) setC(scope === 'project' ? data.data.projectConfig : data.data.config);
+    if (!data.data) return;
+    const base = scope === 'project' ? data.data.projectConfig : data.data.config;
+    setC({ ...base, filters: normalizeFilters(base.filters, filterCandidates(data.data.fields, data.data.systemColumns)) });
   }, [data.data, scope]);
   if (forms.loading) return <Spinner />;
   if (!forms.data?.length) return <><PageHead title="Dashboard settings" /><div className="card"><Empty title="No forms yet" /></div></>;
   if (!data.data || !c) return data.error ? <ErrorBox error={data.error} /> : <Spinner />;
   const all = [...data.data.systemColumns.map((x) => ({ key: x.key, label: x.label, type: 'system' })), ...data.data.fields.filter((f) => f.listable).map((f) => ({ key: f.key, label: `${f.label}${f.current ? '' : ' (earlier versions)'}`, type: f.type }))];
   const inColumns = (k: string) => c.columns.some((x) => x.key === k);
-  const move = (i: number, d: -1 | 1) => { const cols = [...c.columns]; const [x] = cols.splice(i, 1); cols.splice(i + d, 0, x!); setC({ ...c, columns: cols }); };
+  const move = (i: number, d: -1 | 1) => setC({ ...c, columns: moved(c.columns, i, i + d) });
   const labelOf = (k: string) => all.find((x) => x.key === k)?.label ?? k;
-  const filterType = (type: string): DashConfig['filters'][number]['type'] => (['number', 'rating', 'calculated'].includes(type) ? 'range' : ['date', 'datetime'].includes(type) ? 'date' : ['select', 'radio', 'checkboxes', 'multiselect', 'checkbox'].includes(type) ? 'option' : 'text');
   return (
     <>
       <PageHead
@@ -355,7 +376,8 @@ export function DashboardSettingsPage() {
         <Card title="Columns (order and visibility)">
           <div className="stack tight">
             {c.columns.map((col, i) => (
-              <div key={col.key} className="field-item">
+              <div key={col.key} className={`field-item ${columnDrag.cls(i)}`} {...columnDrag.row(i)} {...columnDrag.handle(i)}>
+                <DragGrip />
                 <label className="check grow"><input type="checkbox" checked={col.visible} onChange={(e) => setC({ ...c, columns: c.columns.map((x, j) => (j === i ? { ...x, visible: e.target.checked } : x)) })} /> {labelOf(col.key)}</label>
                 <button className="btn icon" aria-label="Up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
                 <button className="btn icon" aria-label="Down" disabled={i === c.columns.length - 1} onClick={() => move(i, 1)}>↓</button>
@@ -384,13 +406,6 @@ export function DashboardSettingsPage() {
               ))}
             </div>
           </Card>
-          <Card title="Filters">
-            <div className="chips">
-              {all.filter((x) => x.type !== 'system' && !['file', 'image', 'signature', 'repeater'].includes(x.type)).map((x) => (
-                <label key={x.key} className="check small"><input type="checkbox" checked={c.filters.some((f) => f.key === x.key)} onChange={(e) => setC({ ...c, filters: e.target.checked ? [...c.filters, { key: x.key, type: filterType(x.type) }] : c.filters.filter((f) => f.key !== x.key) })} /> {x.label}</label>
-              ))}
-            </div>
-          </Card>
           <Card title="Summary cards">
             <div className="chips">
               {Object.entries(CARD_INFO).map(([k, info]) => (
@@ -406,6 +421,12 @@ export function DashboardSettingsPage() {
             </div>
           </Card>
         </div>
+      </div>
+      <div className="mt">
+        <Card title="Filters">
+          <p className="small muted mb">The filters above the applications list, and how each appears. The status filter is always shown.</p>
+          <FilterEditor value={c.filters} onChange={(filters) => setC({ ...c, filters })} candidates={filterCandidates(data.data.fields, data.data.systemColumns)} />
+        </Card>
       </div>
     </>
   );
@@ -595,10 +616,11 @@ export function SettingsPage() {
           </Card>
         </div>
       </fieldset>
-      <Card title="Plan and limits (set by the platform)">
+      <Card title="Subscription plan and limits (set by the platform)" actions={data.data.plan_id ? <Link className="btn sm" to="/manage/subscription">See the subscription</Link> : null}>
         <dl className="kv">
-          <dt>Plan</dt><dd>{data.data.subscription_plan ?? '—'}</dd>
+          <dt>Subscription plan</dt><dd>{data.data.plan_name ?? 'No plan: every module is available'}</dd>
           <dt>Expires</dt><dd>{data.data.expires_at ? fmtDate(data.data.expires_at) : 'Never'}</dd>
+          <dt>Forms limit</dt><dd>{data.data.max_forms ?? 'Unlimited'}</dd>
           <dt>Submissions limit</dt><dd>{data.data.max_submissions ?? 'Unlimited'}</dd>
           <dt>Users limit</dt><dd>{data.data.max_users ?? 'Unlimited'}</dd>
           <dt>Storage</dt><dd>{(data.data.storage_bytes / 1024 / 1024).toFixed(1)} MB used{data.data.max_storage_mb ? ` of ${data.data.max_storage_mb} MB` : ''}</dd>

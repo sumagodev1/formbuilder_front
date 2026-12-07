@@ -245,6 +245,10 @@ function SettingsTab({ form, onSaved }: { form: FormDetail; onSaved: (f: FormDet
   const s = useStaff();
   const toast = useToast();
   const editable = s.can('forms.edit');
+  /* Modules of the project's plan: without them the dates and this form's branding stay as they are. */
+  const schedulable = s.inPlan('scheduling');
+  const brandable = s.inPlan('branding');
+  const notInPlan = (module: string) => `${module} is not included in your plan (${s.context?.plan?.name})`;
   const [v, setV] = useState({
     name: form.name,
     description: form.description ?? '',
@@ -322,8 +326,8 @@ function SettingsTab({ form, onSaved }: { form: FormDetail; onSaved: (f: FormDet
         <Card title="Schedule and limits">
           <div className="grid3">
             <Field label="Time zone"><select className="inp" value={v.timezone} onChange={(e) => set('timezone', e.target.value)}>{timeZones(v.timezone).map((z) => <option key={z}>{z}</option>)}</select></Field>
-            <Field label="Opens" hint="Empty = as soon as published" error={fields.opensLocal}><input className="inp" type="datetime-local" value={v.opensLocal} onChange={(e) => set('opensLocal', e.target.value)} /></Field>
-            <Field label="Closes" hint="Empty = no end" error={fields.closesLocal}><input className="inp" type="datetime-local" value={v.closesLocal} onChange={(e) => set('closesLocal', e.target.value)} /></Field>
+            <Field label="Opens" hint={schedulable ? 'Empty = as soon as published' : notInPlan('Scheduling')} error={fields.opensLocal}><input className="inp" type="datetime-local" value={v.opensLocal} disabled={!schedulable} onChange={(e) => set('opensLocal', e.target.value)} /></Field>
+            <Field label="Closes" hint={schedulable ? 'Empty = no end' : notInPlan('Scheduling')} error={fields.closesLocal}><input className="inp" type="datetime-local" value={v.closesLocal} disabled={!schedulable} onChange={(e) => set('closesLocal', e.target.value)} /></Field>
             <Field label="Target (dashboard goal)" hint="Never closes the form" error={fields.targetCount}><input className="inp" type="number" min={0} value={v.targetCount} onChange={(e) => set('targetCount', e.target.value)} /></Field>
             <Field label="Hard cap" hint="No submission beyond it" error={fields.hardCap}><input className="inp" type="number" min={1} value={v.hardCap} onChange={(e) => set('hardCap', e.target.value)} /></Field>
             <Field label="Grace period (minutes)" hint="Drafts started before the close may still be submitted"><input className="inp" type="number" min={0} max={1440} value={v.graceMinutes} onChange={(e) => set('graceMinutes', e.target.value)} /></Field>
@@ -343,7 +347,8 @@ function SettingsTab({ form, onSaved }: { form: FormDetail; onSaved: (f: FormDet
             <Field label="Privacy notice"><textarea className="inp" value={v.messages.privacy} onChange={(e) => set('messages', { ...v.messages, privacy: e.target.value })} /></Field>
           </div>
         </Card>
-        <Card title="Branding of this form" actions={<span className="small muted">Empty = the project's branding</span>}>
+        <Card title="Branding of this form" actions={<span className="small muted">{brandable ? "Empty = the project's branding" : notInPlan('Form branding')}</span>}>
+          <fieldset disabled={!brandable} className="stack" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <div className="grid3">
             <Field label="Headline"><input className="inp" value={v.branding.headline} onChange={(e) => set('branding', { ...v.branding, headline: e.target.value })} /></Field>
             <Field label="Sub-headline"><input className="inp" value={v.branding.subheadline} onChange={(e) => set('branding', { ...v.branding, subheadline: e.target.value })} /></Field>
@@ -351,7 +356,8 @@ function SettingsTab({ form, onSaved }: { form: FormDetail; onSaved: (f: FormDet
           </div>
           <h3 className="mt mb">Appearance</h3>
           <p className="small muted mb">Leave a setting on "Project default" to use the project's form branding.</p>
-          <AppearanceEditor value={look} onChange={setLook} inherit />
+          <AppearanceEditor value={look} onChange={setLook} inherit disabled={!brandable} />
+          </fieldset>
         </Card>
       </fieldset>
       <ErrorBox error={error} />

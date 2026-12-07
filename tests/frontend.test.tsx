@@ -4,7 +4,8 @@ import path from 'node:path';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../src/api';
-import { brandFont } from '../src/components/fonts';
+import { moved, shifted, useDragSort } from '../src/components/DragSort';
+import { FONT_FAMILY, loadFont } from '../src/components/fonts';
 import { Markdown } from '../src/components/Markdown';
 import { checkAnswers, type AnswerValue, type Answers, type FormSchema } from '../src/engine';
 import { FormRenderer } from '../src/forms/FormRenderer';
@@ -12,6 +13,10 @@ import { copySections } from '../src/manage/Builder';
 import { checkSite, defaultSite, newSection, videoOf } from '../src/engine';
 import { Site } from '../src/website/Site';
 import { lookClass, lookOf, lookStyle } from '../src/public/look';
+import { cleanReminderDays, featureOf, PLAN_FEATURES, PLAN_STATUSES, planStatusLabel, priceLabel } from '../src/engine';
+import { ActiveSwitch } from '../src/super-admin/Plans';
+import { durationText, FeatureList, limitText, UsageMeter } from '../src/components/plan-ui';
+import { navVisible, SECTIONS } from '../src/manage/Layout';
 
 const schema: FormSchema = {
   schemaVersion: 1,
@@ -123,16 +128,32 @@ describe('api errors', () => {
   });
 });
 
-describe('branding fonts', () => {
-  it('loads an allowed font once and ignores anything else', () => {
-    expect(brandFont('open-sans')).toBe("'Open Sans', sans-serif");
-    brandFont('open-sans');
-    const links = document.querySelectorAll<HTMLLinkElement>('link#font-open-sans');
+describe('one font everywhere', () => {
+  it('is Montserrat, loaded once per document, with a Devanagari fallback', () => {
+    expect(loadFont()).toBe(FONT_FAMILY);
+    loadFont();
+    const links = document.querySelectorAll<HTMLLinkElement>('link#font-montserrat');
     expect(links).toHaveLength(1);
-    expect(links[0].href).toContain('https://fonts.googleapis.com/css2?family=Open+Sans');
-    expect(brandFont('system')).toBeUndefined();
-    expect(brandFont('evil.com/x')).toBeUndefined();
-    expect(brandFont(null)).toBeUndefined();
+    expect(links[0]!.href).toContain('https://fonts.googleapis.com/css2?family=Montserrat');
+    expect(FONT_FAMILY.startsWith("'Montserrat', 'Noto Sans Devanagari'")).toBe(true);
+    /* The page loads it too, and the stylesheet uses it for everything (codes and the rich text editor included). */
+    expect(readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')).toContain('id="font-montserrat"');
+    const css = readFileSync(path.join(__dirname, '..', 'src', 'styles.css'), 'utf8');
+    expect(css).toMatch(/--font: 'Montserrat'/);
+    expect(css).toMatch(/--ck-content-font-family: var\(--font\)/);
+  });
+
+  it('applies to public forms and project websites, whatever font a project chose earlier', () => {
+    const style = lookStyle({ font: 'playfair-display' } as never, lookOf({} as never));
+    expect(style.fontFamily).toBe(FONT_FAMILY);
+    const site = defaultSite('Internship Program');
+    expect(site.theme.headingFont).toBe('montserrat');
+    site.theme = { ...site.theme, headingFont: 'merriweather', bodyFont: 'poppins' };
+    const ctx = { projectSlug: 'p', projectName: 'Internship Program', defaultForm: null, forms: [] };
+    const { container } = render(<Site site={site} ctx={ctx} />);
+    const root = container.querySelector<HTMLElement>('.ws')!;
+    expect(root.style.getPropertyValue('--ws-font-body')).toBe(FONT_FAMILY);
+    expect(root.style.getPropertyValue('--ws-font-heading')).toBe(FONT_FAMILY);
   });
 });
 
@@ -304,5 +325,135 @@ describe('website: rich texts from the text editor', () => {
     expect(about.querySelector('.ws-html em')?.textContent).toBe('editor');
     expect(container.querySelector('.ws-footer strong')?.textContent).toBe('rich');
     expect(container.querySelector('.ws-announce strong')?.textContent).toBe('announcement');
+  });
+});
+
+describe('drag and drop to reorder', () => {
+  function Lists({ start }: { start: string[][] }) {
+    const [lists, setLists] = useState(start);
+    const drag = useDragSort((from, to, fromList, toList) =>
+      setLists((ls) => {
+        const next = ls.map((l) => [...l]);
+        const [x] = next[fromList]!.splice(from, 1);
+        next[toList]!.splice(to, 0, x!);
+        return next;
+      }),
+    );
+    return (
+      <>
+        {lists.map((l, li) => (
+          <ol key={li} data-testid={`list-${li}`} {...drag.zone(li, l.length)}>
+            {l.map((x, i) => (
+              <li key={x} {...drag.row(i, li)} {...drag.handle(i, li)}>
+                {x}
+              </li>
+            ))}
+          </ol>
+        ))}
+      </>
+    );
+  }
+  const texts = (li: number) => within(screen.getByTestId(`list-${li}`)).queryAllByRole('listitem').map((x) => x.textContent);
+  const dataTransfer = () => ({ setData: () => undefined, effectAllowed: '', dropEffect: '' });
+  const dragTo = (from: string, to: HTMLElement) => {
+    const dt = dataTransfer();
+    fireEvent.dragStart(screen.getByText(from), { dataTransfer: dt });
+    fireEvent.dragOver(to, { dataTransfer: dt });
+    fireEvent.drop(to, { dataTransfer: dt });
+    fireEvent.dragEnd(screen.getByText(from), { dataTransfer: dt });
+  };
+
+  it('moves an item before the one it is dropped on, down or up the list', () => {
+    render(<Lists start={[['A', 'B', 'C', 'D']]} />);
+    dragTo('A', screen.getByText('C'));
+    expect(texts(0)).toEqual(['B', 'A', 'C', 'D']);
+    dragTo('D', screen.getByText('B'));
+    expect(texts(0)).toEqual(['D', 'B', 'A', 'C']);
+    /* Onto itself: nothing moves. */
+    dragTo('B', screen.getByText('B'));
+    expect(texts(0)).toEqual(['D', 'B', 'A', 'C']);
+  });
+
+  it('moves between lists, and to the end of a list (or into an empty one)', () => {
+    render(<Lists start={[['A', 'B'], ['C'], []]} />);
+    dragTo('A', screen.getByText('C'));
+    expect(texts(0)).toEqual(['B']);
+    expect(texts(1)).toEqual(['A', 'C']);
+    dragTo('B', screen.getByTestId('list-2'));
+    expect(texts(0)).toEqual([]);
+    expect(texts(2)).toEqual(['B']);
+    dragTo('A', screen.getByTestId('list-1'));
+    expect(texts(1)).toEqual(['C', 'A']);
+  });
+
+  it('keeps track of where every other item goes', () => {
+    expect(moved(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd']);
+    expect(moved(['a', 'b', 'c', 'd'], 3, 0)).toEqual(['d', 'a', 'b', 'c']);
+    expect([0, 1, 2, 3].map((i) => shifted(i, 0, 2))).toEqual([2, 0, 1, 3]);
+    expect([0, 1, 2, 3].map((i) => shifted(i, 3, 1))).toEqual([0, 2, 3, 1]);
+  });
+});
+
+describe('subscription plans', () => {
+  const all = Object.fromEntries(PLAN_FEATURES.map((f) => [f.key, true]));
+  const links = (plan: { id: string; name: string; features: Record<string, boolean> } | null) =>
+    SECTIONS.flatMap((s) => s.items)
+      .filter((i) => navVisible(i, plan, () => true))
+      .map((i) => i.label);
+
+  it('the sidebar hides the modules a plan leaves out, and shows the subscription only with a plan', () => {
+    expect(links(null)).toContain('Website');
+    expect(links(null)).not.toContain('Subscription');
+    const basic = links({ id: 'b', name: 'Basic', features: { ...all, website: false } });
+    expect(basic).not.toContain('Website');
+    expect(basic).toContain('Subscription');
+    expect(basic).toContain('Forms');
+  });
+
+  it('every page of the workspace sidebar is a module of the plans, with the same name and section', () => {
+    const items = SECTIONS.flatMap((s) => s.items.map((i) => ({ ...i, section: s.title }))).filter((i) => !i.withPlan);
+    expect(items.map((i) => i.feature)).toEqual(PLAN_FEATURES.map((f) => f.key));
+    for (const i of items) expect(featureOf(i.feature!)).toMatchObject({ label: i.label, section: i.section });
+    /* A plan without a module hides its page; Applications, Forms and Settings stay whatever the plan says. */
+    for (const f of PLAN_FEATURES) {
+      const shown = links({ id: 'p', name: 'Plan', features: { ...all, [f.key]: false } });
+      expect(shown.includes(f.label)).toBe(!!f.always);
+    }
+  });
+
+  it('shows prices, durations, limits and usage as people read them', () => {
+    expect(priceLabel(4999, 'INR', 'YEARLY')).toBe('₹4,999 / yearly');
+    expect(priceLabel(0, 'INR', 'MONTHLY')).toBe('Free');
+    expect(priceLabel(null, 'INR', 'YEARLY')).toBe('Price on request');
+    expect(durationText(365)).toBe('365 days (1 year)');
+    expect(durationText(null)).toBe('Never expires');
+    expect(limitText(null, 'maxUsers')).toBe('Unlimited');
+    expect(limitText(1500, 'maxStorageMb')).toBe('1,500 MB');
+    expect(cleanReminderDays([1, 30, 7, 7, 0, 400])).toEqual([30, 7, 1]);
+    render(
+      <>
+        <UsageMeter u={{ key: 'maxUsers', label: 'Max users', noun: 'active members', limit: 10, own: null, plan: 10, used: 9 }} />
+        <FeatureList features={{ ...all, reports: false }} />
+      </>,
+    );
+    expect(screen.getByText('Users', { selector: '.usage-label' })).toBeTruthy();
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('90');
+    expect(screen.getByRole('progressbar').closest('.usage')!.className).toContain('high');
+    expect(screen.getByText('Reports & analytics').closest('li')!.className).toBe('off');
+  });
+
+  it('activates and deactivates a plan with a switch that says its state', () => {
+    function Harness() {
+      const [on, setOn] = useState(true);
+      return <ActiveSwitch on={on} name="Basic" onChange={setOn} />;
+    }
+    render(<Harness />);
+    const sw = screen.getByRole('switch', { name: 'Basic: active' });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(sw.textContent).toBe('Active');
+    fireEvent.click(sw);
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(sw.textContent).toBe('Inactive');
+    expect(PLAN_STATUSES.map((s) => planStatusLabel(s.value))).toEqual(['Active', 'Inactive', 'Cancelled']);
   });
 });

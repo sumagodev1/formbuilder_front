@@ -8,9 +8,10 @@ import { BrandingPage, DashboardSettingsPage, MasterListPage, MastersPage, Notif
 import FormsPage, { FormDetailPage } from './manage/Forms';
 import SchedulingPage from './manage/Scheduling';
 import { ActivityPage, ExportsPage, ProgressPage, ReportsPage } from './manage/Insights';
-import { WorkspaceLayout } from './manage/Layout';
+import { firstPage, WorkspaceLayout } from './manage/Layout';
 import { RolesPage, UsersPage } from './manage/People';
-import { RequireStaff, StaffProvider } from './manage/session';
+import { RequireStaff, StaffProvider, useStaff } from './manage/session';
+import SubscriptionPage from './manage/Subscription';
 import FormPage from './public/FormPage';
 import { PlatformInfoProvider, usePlatformInfo } from './platform';
 
@@ -28,7 +29,18 @@ const ProjectHome = lazy(() => import('./public/ProjectHome'));
 const SuperAdminApp = lazy(() => import('./super-admin/SuperAdminApp'));
 const lazyPage = (el: JSX.Element) => <Suspense fallback={<Spinner />}>{el}</Suspense>;
 
-const guard = (permission: string | string[], element: JSX.Element) => <RequireStaff permission={permission}>{element}</RequireStaff>;
+/* A workspace page: the member's permission, and its module of the project's plan. */
+const guard = (permission: string | string[], element: JSX.Element, feature?: string) => <RequireStaff permission={permission} feature={feature}>{element}</RequireStaff>;
+
+/* The workspace opens on the dashboard, or on the first page the member may see when the role or the plan leaves it out. */
+function WorkspaceHome() {
+  const s = useStaff();
+  if (s.context && !(s.can('dashboard.view') && s.inPlan('dashboard'))) {
+    const to = firstPage(s.context.plan, s.can);
+    if (to && to !== '/manage') return <Navigate to={to} replace />;
+  }
+  return guard('dashboard.view', <DashboardPage />, 'dashboard');
+}
 
 export default function App() {
   return (
@@ -52,26 +64,27 @@ export default function App() {
                 <Route path="forgot-password" element={<ForgotPasswordPage />} />
                 <Route path="reset-password" element={<ResetPasswordPage />} />
                 <Route element={<RequireStaff><WorkspaceLayout /></RequireStaff>}>
-                  <Route index element={guard('dashboard.view', <DashboardPage />)} />
+                  <Route index element={<WorkspaceHome />} />
                   <Route path="forms" element={guard('forms.view', <FormsPage />)} />
                   <Route path="forms/:id/:tab?" element={guard('forms.view', <FormDetailPage />)} />
-                  <Route path="scheduling" element={guard('forms.view', <SchedulingPage />)} />
+                  <Route path="scheduling" element={guard('forms.view', <SchedulingPage />, 'scheduling')} />
                   <Route path="applications" element={guard('applications.view', <ApplicationsPage />)} />
                   <Route path="applications/:id" element={guard('applications.view', <ApplicationDetailPage />)} />
-                  <Route path="progress" element={guard('progress.view', <ProgressPage />)} />
-                  <Route path="reports" element={guard('reports.view', <ReportsPage />)} />
-                  <Route path="masters" element={guard('masters.view', <MastersPage />)} />
-                  <Route path="masters/:id" element={guard('masters.view', <MasterListPage />)} />
-                  <Route path="website" element={guard(['branding.view', 'branding.edit'], lazyPage(<WebsitePage />))} />
-                  <Route path="branding" element={guard(['branding.view', 'branding.edit'], <BrandingPage />)} />
-                  <Route path="dashboard-settings" element={guard('applications.view', <DashboardSettingsPage />)} />
-                  <Route path="notifications" element={guard('notifications.view', <NotificationsPage />)} />
-                  <Route path="users" element={guard('users.view', <UsersPage />)} />
-                  <Route path="roles" element={guard('roles.view', <RolesPage />)} />
-                  <Route path="activity" element={guard('audit.view', <ActivityPage />)} />
-                  <Route path="trash" element={guard(['applications.restore', 'applications.purge'], <ApplicationsPage trash />)} />
-                  <Route path="exports" element={guard('applications.export', <ExportsPage />)} />
+                  <Route path="progress" element={guard('progress.view', <ProgressPage />, 'progress')} />
+                  <Route path="reports" element={guard('reports.view', <ReportsPage />, 'reports')} />
+                  <Route path="masters" element={guard('masters.view', <MastersPage />, 'master_data')} />
+                  <Route path="masters/:id" element={guard('masters.view', <MasterListPage />, 'master_data')} />
+                  <Route path="website" element={guard(['branding.view', 'branding.edit'], lazyPage(<WebsitePage />), 'website')} />
+                  <Route path="branding" element={guard(['branding.view', 'branding.edit'], <BrandingPage />, 'branding')} />
+                  <Route path="dashboard-settings" element={guard('applications.view', <DashboardSettingsPage />, 'dashboard_settings')} />
+                  <Route path="notifications" element={guard('notifications.view', <NotificationsPage />, 'notifications')} />
+                  <Route path="users" element={guard('users.view', <UsersPage />, 'users')} />
+                  <Route path="roles" element={guard('roles.view', <RolesPage />, 'custom_roles')} />
+                  <Route path="activity" element={guard('audit.view', <ActivityPage />, 'activity_log')} />
+                  <Route path="trash" element={guard(['applications.restore', 'applications.purge'], <ApplicationsPage trash />, 'trash')} />
+                  <Route path="exports" element={guard('applications.export', <ExportsPage />, 'exports')} />
                   <Route path="settings" element={guard('settings.view', <SettingsPage />)} />
+                  <Route path="subscription" element={guard('settings.view', <SubscriptionPage />)} />
                   <Route path="profile" element={<ChangePasswordPage inWorkspace />} />
                   <Route path="*" element={<Navigate to="/manage" replace />} />
                 </Route>
