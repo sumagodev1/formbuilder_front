@@ -3,7 +3,8 @@ import { usePlatformInfo } from '../platform';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError, keys } from '../api';
 import { BrandMark, ErrorBox, Field, Notice, PasswordInput, SignOutButton, Spinner } from '../components/ui';
-import { useStaff } from './session';
+import { useStaff, type MfaStep, type SignedIn } from './session';
+import { MfaSignInStep } from './TwoFactor';
 
 /* The common sign-in of every project administrator and staff member, and the account pages around it. */
 
@@ -60,9 +61,34 @@ export function LoginPage() {
   const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  /* The password was right: the two-factor step comes next. */
+  const [step, setStep] = useState<MfaStep | null>(null);
   const f = useForm();
+  const go = (r: SignedIn) => {
+    const from = (location.state as { from?: string } | null)?.from;
+    if (r.mustChangePassword) navigate('/manage/change-password');
+    else if (!r.activeProjectId) navigate('/manage/select-project');
+    else navigate(from && from.startsWith('/manage') ? from : '/manage');
+  };
   if (s.loading) return <Spinner />;
   if (s.user && s.context && !s.user.mustChangePassword) return <Navigate to="/manage" replace />;
+  if (step)
+    return (
+      <AuthFrame
+        title={step.mfa === 'verify' ? 'Two-factor authentication' : 'Set up two-factor authentication'}
+        sub={email}
+      >
+        <MfaSignInStep
+          step={step}
+          email={email}
+          onSignedIn={async (reply) => go(await s.adopt(reply))}
+          onRestart={() => {
+            setStep(null);
+            setPassword('');
+          }}
+        />
+      </AuthFrame>
+    );
   return (
     <AuthFrame title="Sign in" sub="One sign-in for every project you work on." footer={<Link to="/manage/forgot-password">Forgot your password?</Link>}>
       <form
@@ -70,10 +96,8 @@ export function LoginPage() {
         onSubmit={(e) =>
           f.run(e, async () => {
             const r = await s.login(email, password);
-            const from = (location.state as { from?: string } | null)?.from;
-            if (r.mustChangePassword) navigate('/manage/change-password');
-            else if (!r.activeProjectId) navigate('/manage/select-project');
-            else navigate(from && from.startsWith('/manage') ? from : '/manage');
+            if ('mfa' in r) setStep(r);
+            else go(r);
           })
         }
       >

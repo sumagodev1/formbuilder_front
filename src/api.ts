@@ -115,9 +115,10 @@ export async function api<T>(path: string, opts: Options = {}): Promise<{ data: 
   return { data: json?.data as T, meta: json?.meta, message: json?.message ?? '' };
 }
 
-/* Downloads a file the API answers directly (an authenticated GET), under the name the server gives it. */
-export async function downloadFile(path: string, opts: Pick<Options, 'auth' | 'query'> = {}): Promise<void> {
+/* Downloads a file the API answers directly (an authenticated GET, or a POST with a JSON body), under the name the server gives it. */
+export async function downloadFile(path: string, opts: Pick<Options, 'auth' | 'query' | 'method' | 'body'> = {}): Promise<void> {
   const headers: Record<string, string> = {};
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   const token = opts.auth ? saved.get(opts.auth) : null;
   if (token) headers.Authorization = `Bearer ${token}`;
   const qs = opts.query
@@ -129,7 +130,7 @@ export async function downloadFile(path: string, opts: Pick<Options, 'auth' | 'q
     : '';
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}${qs ? `?${qs}` : ''}`, { headers });
+    res = await fetch(`${BASE}${path}${qs ? `?${qs}` : ''}`, { method: opts.method ?? 'GET', headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
   } catch {
     throw new ApiError('Could not reach the server. Check your connection and try again.', 0, 'NETWORK');
   }

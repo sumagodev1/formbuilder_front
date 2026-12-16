@@ -297,8 +297,10 @@ export function BrandingPage() {
     fd.append('file', file);
     try {
       const r = await sapi<{ id: string }>('/manage/branding/assets', { method: 'POST', body: fd });
-      setB((x) => ({ ...x, [`${kind.toLowerCase()}AssetId`]: r.data.id }));
-      toast('Image uploaded — save to use it');
+      /* A banner is drawn only by the "Banner picture" header: a new banner switches the default header to it. */
+      const showBanner = kind === 'BANNER' && (!b.headerStyle || b.headerStyle === 'gradient');
+      setB((x) => ({ ...x, [`${kind.toLowerCase()}AssetId`]: r.data.id, ...(showBanner ? { headerStyle: 'image' } : {}) }));
+      toast(showBanner ? 'Banner uploaded and shown in the header — save to use it' : 'Image uploaded — save to use it');
     } catch (e) {
       setError(e);
     }
@@ -322,6 +324,16 @@ export function BrandingPage() {
                         <label className="btn sm">Upload<input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(k, f); }} /></label>
                         {id ? <button className="btn sm" onClick={() => setB((x) => { const n = { ...x }; delete n[`${k.toLowerCase()}AssetId`]; return n; })}>Remove</button> : null}
                       </div>
+                    ) : null}
+                    {k === 'BANNER' && id && b.headerStyle !== 'image' ? (
+                      <p className="hint" role="note">
+                        Not shown: the banner appears only when <b>Header</b> (below) is “Banner picture”.{' '}
+                        {editable ? (
+                          <button type="button" className="link" onClick={() => setB((x) => ({ ...x, headerStyle: 'image' }))}>
+                            Show it in the header
+                          </button>
+                        ) : null}
+                      </p>
                     ) : null}
                   </div>
                 );
@@ -687,16 +699,6 @@ export function SettingsPage() {
           </Card>
         </div>
       </fieldset>
-      <Card title="Subscription plan and limits (set by the platform)" actions={data.data.plan_id ? <Link className="btn sm" to="/manage/subscription">See the subscription</Link> : null}>
-        <dl className="kv">
-          <dt>Subscription plan</dt><dd>{data.data.plan_name ?? 'No plan: every module is available'}</dd>
-          <dt>Expires</dt><dd>{data.data.expires_at ? fmtDate(data.data.expires_at) : 'Never'}</dd>
-          <dt>Forms limit</dt><dd>{data.data.max_forms ?? 'Unlimited'}</dd>
-          <dt>Submissions limit</dt><dd>{data.data.max_submissions ?? 'Unlimited'}</dd>
-          <dt>Users limit</dt><dd>{data.data.max_users ?? 'Unlimited'}</dd>
-          <dt>Storage</dt><dd>{(data.data.storage_bytes / 1024 / 1024).toFixed(1)} MB used{data.data.max_storage_mb ? ` of ${data.data.max_storage_mb} MB` : ''}</dd>
-        </dl>
-      </Card>
       {askDialog}
     </>
   );

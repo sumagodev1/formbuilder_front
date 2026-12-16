@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { assetUrl } from '../api';
 import { loadFont } from '../components/fonts';
-import { safeLink, videoOf, type SiteButton, type SiteConfig, type SiteSection, type SiteTheme, type TextStyle } from '../engine';
+import { richPlainText, safeLink, videoOf, type SiteButton, type SiteConfig, type SiteSection, type SiteTheme, type TextStyle } from '../engine';
 import { Icon } from './Icon';
 import { RichText as Rich } from './rich';
 import siteCss from './site.css?inline';
@@ -52,6 +52,8 @@ const useEnv = () => useContext(EnvCtx)!;
 /* ------------------------------------------------------------------------------------------------- helpers */
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+/* A rich text with words in it (an editor left with only spaces is empty). */
+const filled = (v: unknown): boolean => richPlainText(str(v)).trim() !== '';
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
@@ -225,10 +227,10 @@ function InlineCta({ v }: { v: unknown }) {
   if (!c.enabled) return null;
   return (
     <div className="ws-cta-inline">
-      <p>
-        {str(c.title)}
-        {str(c.text) ? <span>{str(c.text)}</span> : null}
-      </p>
+      <div className="ws-cta-inline-text">
+        {str(c.title) ? <p className="ws-cta-inline-title">{str(c.title)}</p> : null}
+        <Md text={c.text} className="ws-cta-inline-sub" />
+      </div>
       <Buttons list={c.buttons} />
     </div>
   );
@@ -259,18 +261,18 @@ function Hero({ s }: { s: SiteSection }) {
               {str(c.titleLine1)}
               {str(c.titleLine2) ? <span className="accent">{str(c.titleLine2)}</span> : null}
             </h1>
-            {str(c.tagline) ? (
-              <p className="ws-tagline" style={textCss(s.style.eyebrow, doc)}>
-                {str(c.tagline)}
-              </p>
+            {filled(c.tagline) ? (
+              <div className="ws-tagline" style={textCss(s.style.eyebrow, doc)}>
+                <Md text={c.tagline} />
+              </div>
             ) : null}
             <Md text={c.body} className="ws-desc" style={textCss(s.style.body, doc)} />
             <Buttons list={c.buttons} />
-            {str(c.note) ? (
-              <p className="ws-hero-note">
+            {filled(c.note) ? (
+              <div className="ws-hero-note">
                 <Icon name="info" />
-                {str(c.note)}
-              </p>
+                <Md text={c.note} />
+              </div>
             ) : null}
           </div>
           {hasSide && side === 'card' ? (
@@ -290,7 +292,7 @@ function Hero({ s }: { s: SiteSection }) {
                     <span className="i">
                       <Icon name={x.icon || 'check'} />
                     </span>
-                    {x.text}
+                    <Md text={x.text} />
                   </li>
                 ))}
               </ul>
@@ -524,7 +526,7 @@ function Timeline({ s }: { s: SiteSection }) {
           </li>
         ))}
       </ol>
-      {str(c.note) ? <p className="ws-note">{str(c.note)}</p> : null}
+      <Md text={c.note} className="ws-note" />
     </div>
   );
 }
@@ -577,10 +579,10 @@ function Checklist({ s }: { s: SiteSection }) {
                 ))}
               </dl>
             ) : null}
-            {str(sum.note) ? (
+            {filled(sum.note) ? (
               <div className="ws-summary-note">
                 <Icon name="shield" />
-                <p style={{ margin: 0 }}>{str(sum.note)}</p>
+                <Md text={sum.note} />
               </div>
             ) : null}
             <Buttons list={sum.buttons} />
@@ -660,7 +662,7 @@ function Highlights({ s }: { s: SiteSection }) {
                 <span className="i">
                   <Icon name={x.icon} />
                 </span>
-                {x.label}
+                <Md text={x.label} />
               </li>
             ))}
           </ul>
@@ -774,8 +776,12 @@ function Gallery({ s }: { s: SiteSection }) {
           .filter((x) => x.image)
           .map((x, i) => (
             <figure key={i}>
-              {pic(x.image, x.caption)}
-              {x.caption ? <figcaption>{x.caption}</figcaption> : null}
+              {pic(x.image, richPlainText(str(x.caption)))}
+              {filled(x.caption) ? (
+                <figcaption>
+                  <Md text={x.caption} />
+                </figcaption>
+              ) : null}
             </figure>
           ))}
       </div>
@@ -947,24 +953,30 @@ function Video({ s }: { s: SiteSection }) {
   const v = videoOf(str(c.url));
   const [playing, setPlaying] = useState(false);
   const layout = str(c.layout) || 'center';
+  /* The caption is a rich text; the player's title and label take its words only. */
+  const caption = richPlainText(str(c.caption));
   const player = v ? (
     <figure className="ws-video">
       <div className="ws-video-frame">
         {playing ? (
           <iframe
             src={v.provider === 'youtube' ? `https://www.youtube-nocookie.com/embed/${v.id}?autoplay=1&rel=0` : `https://player.vimeo.com/video/${v.id}?autoplay=1&dnt=1`}
-            title={str(c.caption) || str(c.title) || 'Video'}
+            title={caption || str(c.title) || 'Video'}
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
           />
         ) : (
-          <button type="button" className="ws-video-play" onClick={(e) => { e.stopPropagation(); setPlaying(true); }} aria-label={`Play the video${str(c.caption) ? `: ${str(c.caption)}` : ''}`} style={v.provider === 'youtube' ? { backgroundImage: `url(https://i.ytimg.com/vi/${v.id}/hqdefault.jpg)` } : undefined}>
+          <button type="button" className="ws-video-play" onClick={(e) => { e.stopPropagation(); setPlaying(true); }} aria-label={`Play the video${caption ? `: ${caption}` : ''}`} style={v.provider === 'youtube' ? { backgroundImage: `url(https://i.ytimg.com/vi/${v.id}/hqdefault.jpg)` } : undefined}>
             <span className="ws-play-icon" aria-hidden="true" />
           </button>
         )}
       </div>
-      {str(c.caption) ? <figcaption>{str(c.caption)}</figcaption> : null}
+      {caption ? (
+        <figcaption>
+          <Md text={c.caption} />
+        </figcaption>
+      ) : null}
     </figure>
   ) : (
     <p className="ws-note">Add a YouTube or Vimeo address to show the video.</p>
@@ -1011,9 +1023,9 @@ function Countdown({ s }: { s: SiteSection }) {
     <div className="ws-container">
       <Head c={c} s={s} />
       {Number.isNaN(end) ? (
-        <p className="ws-count-text">{str(c.noDateText)}</p>
+        <Md text={c.noDateText} className="ws-count-text" />
       ) : left <= 0 ? (
-        <p className="ws-count-text">{str(c.endedText)}</p>
+        <Md text={c.endedText} className="ws-count-text" />
       ) : (
         <div className="ws-count" role="timer" aria-label={`${parts[0][1]} days, ${parts[1][1]} hours, ${parts[2][1]} minutes left`}>
           {parts.map(([l, n]) => (
@@ -1060,7 +1072,7 @@ function LiveStats({ s }: { s: SiteSection }) {
           </li>
         ))}
       </ul>
-      {str(c.note) ? <p className="ws-note">{str(c.note)}</p> : null}
+      <Md text={c.note} className="ws-note" />
     </div>
   );
 }
@@ -1247,9 +1259,9 @@ function Footer({ site, nav }: { site: SiteConfig; nav: { anchor: string; label:
   const contact = env.ctx.contact ?? {};
   const email = f.email || contact.email || '';
   const phone = f.phone || contact.phone || '';
-  const address = f.address || contact.address || '';
+  const address = filled(f.address) ? f.address : contact.address || '';
   const showContact = f.showContact && (email || phone || address);
-  const showCta = f.ctaTitle || f.ctaText || f.buttons.length;
+  const showCta = f.ctaTitle || filled(f.ctaText) || f.buttons.length;
   const cols = 1 + (f.showQuickLinks && nav.length ? 1 : 0) + (showContact ? 1 : 0) + (showCta ? 1 : 0);
   return (
     <footer
@@ -1293,7 +1305,7 @@ function Footer({ site, nav }: { site: SiteConfig; nav: { anchor: string; label:
                 {address ? (
                   <li className="ws-footer-line">
                     <Icon name="pin" />
-                    <span>{address}</span>
+                    <Md text={address} />
                   </li>
                 ) : null}
               </ul>
@@ -1302,7 +1314,7 @@ function Footer({ site, nav }: { site: SiteConfig; nav: { anchor: string; label:
           {showCta ? (
             <div>
               {f.ctaTitle ? <h3>{f.ctaTitle}</h3> : null}
-              {f.ctaText ? <p>{f.ctaText}</p> : null}
+              <Md text={f.ctaText} className="ws-footer-cta-text" />
               <Buttons list={f.buttons} />
             </div>
           ) : null}
@@ -1311,7 +1323,7 @@ function Footer({ site, nav }: { site: SiteConfig; nav: { anchor: string; label:
           <p>
             © {new Date().getFullYear()} {f.copyright}
           </p>
-          {f.note ? <p>{f.note}</p> : null}
+          <Md text={f.note} className="ws-footer-note" />
         </div>
       </div>
     </footer>

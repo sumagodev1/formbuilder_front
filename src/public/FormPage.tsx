@@ -6,6 +6,7 @@ import { Markdown } from '../components/Markdown';
 import { DialogHost, ErrorBox, Field, Notice, PasswordInput, SignOutButton, Spinner, fmtDate, useConfirm } from '../components/ui';
 import { applicability, checkAnswers, progressOf, type AnswerValue, type Answers, type FormSchema, type MasterData } from '../engine';
 import { FormRenderer, type Doc } from '../forms/FormRenderer';
+import { canReach, plannedSteps, resumeAt, REVIEW_MARK, stepAnswered, stepProblems, stepState, Stepper, wizardSteps } from '../forms/wizard';
 import { Icon } from '../website/Icon';
 import { heroImage, lookClass, lookOf, lookStyle, type Branding } from './look';
 
@@ -130,7 +131,7 @@ function Shell({ page, children }: { page: PublicForm; children: ReactNode }) {
   const open = page.availability.state === 'OPEN';
   const closes = fmtWall(page.form.closesLocal);
   const opens = fmtWall(page.form.opensLocal);
-  const steps = page.schema?.pages.length ?? 0;
+  const steps = page.schema ? plannedSteps(page.schema) : 0;
   const hasContact = !!(contact && (contact.email || contact.phone || contact.address));
   return (
     <div className={lookClass(look)} style={lookStyle(b, look)}>
@@ -349,7 +350,7 @@ function Flow({ page, reload }: { page: PublicForm; reload: () => Promise<void> 
           </span>
           <span>
             <b>
-              {page.schema.pages.length} {page.schema.pages.length === 1 ? 'step' : 'steps'}
+              {plannedSteps(page.schema)} {plannedSteps(page.schema) === 1 ? 'step' : 'steps'}
             </b>
             then a final review
           </span>
@@ -598,7 +599,16 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
   const [documents, setDocuments] = useState<Doc[]>(view.documents);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [savedAt, setSavedAt] = useState<Date | null>(null);
-  const [pageId, setPageId] = useState<string>(() => view.application.currentPageId && schema.pages.some((p) => p.id === view.application.currentPageId) ? view.application.currentPageId : schema.pages[0]!.id);
+  /* Where the candidate goes on, and how far they have come (the steps before it are marked complete or to be fixed). */
+  const [start] = useState(() => {
+    const ctx = { today, masters };
+    const initial = view.application.answers;
+    const s = wizardSteps(schema, applicability(schema, initial, ctx));
+    const at = resumeAt(s, view.application.currentPageId, stepProblems(schema, s, initial, ctx), initial);
+    return { id: s[at]?.id ?? '', index: at };
+  });
+  const [stepId, setStepId] = useState(start.id);
+  const [furthest, setFurthest] = useState(start.index);
   const [reviewing, setReviewing] = useState(false);
   const [receipt, setReceipt] = useState<{ number: string; submittedAt: string; message: string | null } | null>(
     view.application.status === 'SUBMITTED' ? { number: view.application.number!, submittedAt: view.application.submittedAt!, message: null } : null,
@@ -621,9 +631,16 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
   const submitKey = useRef(`${view.application.id}-${Math.random().toString(36).slice(2)}`);
 
   const app = useMemo(() => applicability(schema, answers, { today, masters }), [schema, answers, today, masters]);
-  const visiblePages = schema.pages.filter((p) => app.pages.get(p.id));
+  const steps = useMemo(() => wizardSteps(schema, app), [schema, app]);
+  const problems = useMemo(() => stepProblems(schema, steps, answers, { today, masters }), [schema, steps, answers, today, masters]);
   const progress = useMemo(() => progressOf(schema, answers, { today, masters }), [schema, answers, today, masters]);
-  const index = Math.max(0, visiblePages.findIndex((p) => p.id === pageId));
+  /* A step switched off by an answer: stay at the same place in the list. */
+  const lastIndex = useRef(start.index);
+  const found = steps.findIndex((s) => s.id === stepId);
+  const index = found >= 0 ? found : Math.min(lastIndex.current, Math.max(0, steps.length - 1));
+  lastIndex.current = index;
+  const step = steps[index];
+  const pageId = step?.pageId ?? schema.pages[0]!.id;
 
   const pageIdRef = useRef(pageId);
   pageIdRef.current = pageId;
@@ -723,47 +740,80 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
     timer.current = window.setTimeout(() => void flush(), 1200);
   };
 
-  const goTo = (id: string) => {
-    setPageId(id);
+  /* The steps of the wizard; steps.length stands for the review. */
+  const goToStep = (i: number) => {
+    const s = steps[i];
+    if (!s) return;
+    setStepId(s.id);
     setReviewing(false);
+    setFurthest((f) => Math.max(f, i));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  const openReview = () => {
+    setReviewing(true);
+    setFurthest(steps.length);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const stepOfKey = (key: string) => steps.findIndex((s) => s.keys.includes(key));
+  /* The step of the first answer in error (the server's or this check's), if there is one. */
+  const stepOfErrors = (e: Record<string, string>) => Object.keys(e).map(stepOfKey).find((i) => i >= 0);
 
-  const saveAndContinue = async () => {
+  /*
+   * Next (or a later step in the stepper): the current step is checked first, on the client with the same engine. When
+   * the step ends its page, the server checks the page too, as before. Nothing moves while something is missing.
+   */
+  const advance = async (target: number) => {
+    if (busy) return;
+    const cur = steps[index];
+    if (!writable || !cur) {
+      if (target < steps.length) goToStep(target);
+      else openReview();
+      return;
+    }
     setBusy(true);
     setError(null);
     window.clearTimeout(timer.current);
     try {
       await flush();
-      /* The page's own check on the client first (same engine), then the server's. */
-      const pageKeys = new Set(visiblePages[index]!.sections.flatMap((s) => s.fields.map((f) => f.key)));
-      const check = checkAnswers(schema, {}, { ctx: { today, masters }, stored: answers, scope: { kind: 'pages', pageIds: [pageId] } });
-      const localErrors = Object.fromEntries(Object.entries(check.errors).filter(([k]) => pageKeys.has(k)));
+      const mine = new Set(cur.keys);
+      const check = checkAnswers(schema, {}, { ctx: { today, masters }, stored: local.current, scope: { kind: 'pages', pageIds: [cur.pageId] } });
+      const localErrors = Object.fromEntries(Object.entries(check.errors).filter(([k]) => mine.has(k)));
       if (Object.keys(localErrors).length) {
         setErrors((e) => ({ ...e, ...localErrors }));
         focusFirstError();
         return;
       }
-      const r = await api<{ revision: number; answers: Answers }>(`${base}/application/pages/${pageId}`, {
-        method: 'POST',
-        auth,
-        headers: headers(),
-        body: { answers: {}, revision: revision.current, currentPageId: visiblePages[index + 1]?.id ?? pageId },
-      });
-      revision.current = r.data.revision;
-      if (index < visiblePages.length - 1) goTo(visiblePages[index + 1]!.id);
-      else {
-        setReviewing(true);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+      const nextPage = steps[target]?.pageId;
+      if (nextPage !== cur.pageId) {
+        const r = await api<{ revision: number; answers: Answers }>(`${base}/application/pages/${cur.pageId}`, {
+          method: 'POST',
+          auth,
+          headers: headers(),
+          body: { answers: {}, revision: revision.current, currentPageId: nextPage ?? cur.pageId },
+        });
+        revision.current = r.data.revision;
       }
+      if (target < steps.length) goToStep(target);
+      else openReview();
     } catch (e) {
       if (e instanceof ApiError && e.status === 422) {
-        setErrors((x) => ({ ...x, ...e.fields() }));
+        const f = e.fields();
+        setErrors((x) => ({ ...x, ...f }));
+        const at = stepOfErrors(f);
+        if (at !== undefined && at !== index) goToStep(at);
         focusFirstError();
       } else setError(e);
     } finally {
       setBusy(false);
     }
+  };
+
+  /* A step chosen in the stepper: earlier ones open at once, a later one only through the check of the current one. */
+  const pick = (i: number) => {
+    const current = reviewing ? steps.length : index;
+    if (i === current || busy) return;
+    if (i < current) goToStep(i);
+    else if (canReach(i, current, problems)) void advance(i);
   };
 
   const submit = async () => {
@@ -778,9 +828,8 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
       const check = checkAnswers(schema, {}, { ctx: { today, masters }, stored: local.current, scope: { kind: 'all' } });
       if (Object.keys(check.errors).length) {
         setErrors(check.errors);
-        const key = Object.keys(check.errors).find((k) => k !== '_eligibility');
-        const at = key ? schema.pages.find((p) => p.sections.some((s) => s.fields.some((f) => f.key === key))) : undefined;
-        if (at) goTo(at.id);
+        const at = stepOfErrors(check.errors);
+        if (at !== undefined) goToStep(at);
         focusFirstError();
         return;
       }
@@ -796,9 +845,8 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
       if (e instanceof ApiError && e.status === 422) {
         const f = e.fields();
         setErrors(f);
-        const firstKey = Object.keys(f).find((k) => k !== '_eligibility');
-        const pageOf = schema.pages.find((p) => p.sections.some((s) => s.fields.some((x) => x.key === firstKey)));
-        if (pageOf) goTo(pageOf.id);
+        const at = stepOfErrors(f);
+        if (at !== undefined) goToStep(at);
       }
       setError(e);
     } finally {
@@ -822,22 +870,26 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
 
   const look = lookOf(page.branding);
   const side = useContext(SideSlot);
-  const stepsNav = (
-    <nav className="steps no-print" aria-label="Pages">
-      {visiblePages.map((p, i) => {
-        const pg = progress.pages.find((x) => x.id === p.id);
-        return (
-          <button key={p.id} className={`${p.id === pageId && !reviewing ? 'current' : ''} ${pg?.status === 'complete' ? 'complete' : ''}`} onClick={() => goTo(p.id)} aria-current={p.id === pageId && !reviewing ? 'step' : undefined}>
-            <span className="n">{pg?.status === 'complete' ? '✓' : i + 1}</span>
-            {p.title}
-          </button>
-        );
-      })}
-      <button className={reviewing ? 'current' : ''} onClick={() => { void flush(); setReviewing(true); }}>
-        <span className="n">✓</span>Review
-      </button>
-    </nav>
+  /* The stepper: every step, then the review. Current, completed, to be fixed and not reached yet look different. */
+  const at = reviewing ? steps.length : index;
+  const marks = {
+    current: at,
+    furthest,
+    problems,
+    answered: steps.map((s) => stepAnswered(s, answers)),
+    flagged: steps.map((s) => s.keys.some((k) => errors[k])),
+  };
+  const stepper = (className?: string) => (
+    <Stepper
+      className={className}
+      items={[...steps.map((s) => ({ id: s.id, title: s.title })), { id: 'review', title: 'Review', mark: REVIEW_MARK }]}
+      current={at}
+      states={[...steps.map((_, i) => stepState(i, marks)), reviewing ? 'current' : 'pending']}
+      reachable={[...steps.map((_, i) => !writable || canReach(i, at, problems)), !writable || canReach(steps.length, at, problems)]}
+      onPick={pick}
+    />
   );
+  const sectionTitles = Object.fromEntries(steps.map((s) => [s.sectionIds[0]!, s.title]));
   const progressBar = (
     <>
       <div className="progress" role="progressbar" aria-label="Progress" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}>
@@ -895,7 +947,8 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
 
   const terms = page.form.messages.terms || page.branding.terms;
   const privacy = page.form.messages.privacy || page.branding.privacy;
-  const stepLabel = reviewing ? 'Final step · Review' : `Step ${index + 1} of ${visiblePages.length}${look.stepStyle === 'bar' ? ` · ${visiblePages[index]?.title ?? ''}` : ''}`;
+  const stepLabel = reviewing ? 'Final step · Review' : `Step ${index + 1} of ${steps.length}${look.stepStyle === 'bar' ? ` · ${step?.title ?? ''}` : ''}`;
+  const last = index >= steps.length - 1;
   const saveText = !writable ? 'Read only' : saveState === 'saving' ? 'Saving…' : saveState === 'offline' ? 'Offline — will retry' : saveState === 'error' ? 'Not saved' : unsaved ? 'Not saved: fix the highlighted answer' : savedAt ? `Saved ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Saved automatically';
   return (
     <>
@@ -903,7 +956,7 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
         ? createPortal(
             <div className="pub-side-card">
               <h3>Your progress</h3>
-              {stepsNav}
+              {stepper()}
               {look.showProgress ? progressBar : null}
             </div>,
             side,
@@ -934,7 +987,15 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
         </div>
         {look.showProgress && !side ? progressBar : null}
         {!writable ? <Notice tone="warn">{page.availability.message ?? 'This form is closed. Your draft can no longer be changed.'}</Notice> : null}
-        {side ? <div style={{ height: 14 }} /> : stepsNav}
+        {/* With a side panel the steps are drawn there; on a narrow screen (the panel below the form) they show here too. */}
+        {side ? (
+          <>
+            <div style={{ height: 14 }} />
+            {stepper('steps-split')}
+          </>
+        ) : (
+          stepper()
+        )}
 
         {errors._eligibility ? <Notice tone="error">{errors._eligibility}</Notice> : null}
 
@@ -942,9 +1003,21 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
           <div className="stack" style={{ gap: 18 }}>
             <div className="pub-page-head">
               <h2>Review your application</h2>
-              <Markdown text="Check your answers. Use **Edit** to change a page before you submit." />
+              <Markdown text="Check your answers. Use **Edit** to change a part before you submit." />
             </div>
-            <FormRenderer schema={schema} masters={masters} answers={answers} errors={errors} today={today} pageId="all" readOnly onChange={() => undefined} files={files} onEditPage={writable ? goTo : undefined} />
+            <FormRenderer
+              schema={schema}
+              masters={masters}
+              answers={answers}
+              errors={errors}
+              today={today}
+              pageId="all"
+              readOnly
+              onChange={() => undefined}
+              files={files}
+              onEditSection={writable ? (id) => goToStep(steps.findIndex((s) => s.sectionIds.includes(id))) : undefined}
+              sectionTitles={sectionTitles}
+            />
             {terms ? (
               <div className="notice">
                 <strong>Terms</strong>
@@ -965,9 +1038,13 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
             ) : null}
             <ErrorBox error={error} />
             <div className="pub-actions no-print">
-              <button className="btn" onClick={() => goTo(visiblePages[visiblePages.length - 1]!.id)}>
-                ← Back
-              </button>
+              {steps.length ? (
+                <button className="btn" onClick={() => goToStep(steps.length - 1)}>
+                  ← Previous
+                </button>
+              ) : (
+                <span />
+              )}
               <button
                 className="btn primary big"
                 disabled={!writable || busy || (!!terms && !agreed)}
@@ -988,18 +1065,24 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
         ) : (
           <div className="stack" style={{ gap: 18 }}>
             <div className="pub-page-head">
-              <h2>{visiblePages[index]?.title}</h2>
+              {/* On a form of several pages, the page the step belongs to. */}
+              {schema.pages.length > 1 && step && step.pageTitle !== step.title ? <p className="pub-step-page">{step.pageTitle}</p> : null}
+              <h2>{step?.title}</h2>
             </div>
-            <FormRenderer schema={schema} masters={masters} answers={answers} errors={errors} today={today} pageId={pageId} readOnly={!writable} onChange={change} files={files} />
+            <FormRenderer schema={schema} masters={masters} answers={answers} errors={errors} today={today} pageId={pageId} sectionIds={step?.sectionIds} readOnly={!writable} onChange={change} files={files} />
             <ErrorBox error={error} />
             <div className="pub-actions no-print">
-              <button className="btn" disabled={index === 0} onClick={() => goTo(visiblePages[index - 1]!.id)}>
-                ← Back
-              </button>
+              {index > 0 ? (
+                <button className="btn" onClick={() => goToStep(index - 1)}>
+                  ← Previous
+                </button>
+              ) : (
+                <span />
+              )}
               <div className="row">
                 {page.form.authMode === 'ANONYMOUS' && writable ? <ResumeLink base={base} headers={headers} /> : null}
-                <button className="btn primary" disabled={busy} onClick={writable ? saveAndContinue : () => (index < visiblePages.length - 1 ? goTo(visiblePages[index + 1]!.id) : setReviewing(true))}>
-                  {busy ? 'Saving…' : index < visiblePages.length - 1 ? 'Save & continue →' : 'Save & review →'}
+                <button className="btn primary" disabled={busy} onClick={() => void advance(index + 1)}>
+                  {busy ? 'Saving…' : last ? 'Review answers →' : 'Next →'}
                 </button>
               </div>
             </div>

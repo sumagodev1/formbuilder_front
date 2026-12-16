@@ -3,6 +3,7 @@ import { assetUrl } from '../api';
 import { Field } from '../components/ui';
 import type { Answers, FormSchema } from '../engine';
 import { FormRenderer } from '../forms/FormRenderer';
+import { REVIEW_MARK, Stepper } from '../forms/wizard';
 import { heroImage, lookClass, lookOf, lookStyle, LOOK_DEFAULTS, type Branding } from '../public/look';
 import { Icon } from '../website/Icon';
 
@@ -151,12 +152,14 @@ export function FormLookPreview({ branding, projectName, formName }: { branding:
     return () => ro.disconnect();
   }, []);
   const logo = assetUrl(branding.logoAssetId);
-  const steps = DEMO.pages.map((p, i) => (
-    <button key={p.id} type="button" className={i === 0 ? 'current' : ''}>
-      <span className="n">{i + 1}</span>
-      {p.title}
-    </button>
-  ));
+  const steps = (
+    <Stepper
+      items={[...DEMO.pages.map((p) => ({ id: p.id, title: p.title })), { id: 'review', title: 'Review', mark: REVIEW_MARK }]}
+      current={0}
+      states={['current', ...DEMO.pages.map(() => 'pending' as const)]}
+      label="Steps (preview)"
+    />
+  );
   const progress = (
     <>
       <div className="progress">
@@ -205,7 +208,7 @@ export function FormLookPreview({ branding, projectName, formName }: { branding:
             <aside className="pub-side">
               <div className="pub-side-card">
                 <h3>Your progress</h3>
-                <nav className="steps">{steps}</nav>
+                {steps}
                 {look.showProgress ? progress : null}
               </div>
               {look.helpText ? (
@@ -222,18 +225,16 @@ export function FormLookPreview({ branding, projectName, formName }: { branding:
               <span className="save-pill">Saved automatically</span>
             </div>
             {look.showProgress && look.layout !== 'split' ? progress : null}
-            {look.layout !== 'split' ? <nav className="steps">{steps}</nav> : <div style={{ height: 14 }} />}
+            {look.layout !== 'split' ? steps : <div style={{ height: 14 }} />}
             <div className="stack" style={{ gap: 18 }}>
               <div className="pub-page-head">
                 <h2>Personal details</h2>
               </div>
               <FormRenderer schema={DEMO} masters={{}} answers={answers} errors={{}} today="2026-01-01" pageId="p1" onChange={(k, v) => setAnswers((a) => ({ ...a, [k]: v as never }))} />
               <div className="pub-actions">
-                <button type="button" className="btn" disabled>
-                  ← Back
-                </button>
+                <span />
                 <button type="button" className="btn primary">
-                  Save &amp; continue →
+                  Next →
                 </button>
               </div>
             </div>

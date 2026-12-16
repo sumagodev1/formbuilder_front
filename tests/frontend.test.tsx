@@ -107,18 +107,24 @@ describe('shared engine', () => {
   });
 
   it('is an unchanged copy of the backend engine', () => {
-    const backend = path.resolve(__dirname, '..', '..', 'ipp_backend', 'src', 'engine');
+    /* The backend checked out next to the frontend: formbuilder_api (ipp_backend before the repositories were renamed). */
     const frontend = path.resolve(__dirname, '..', 'src', 'engine');
+    let backend = '';
     let files: string[] = [];
-    try {
-      files = readdirSync(backend).filter((f) => f.endsWith('.ts'));
-    } catch {
-      return; /* the backend is not checked out next to the frontend (CI of the frontend alone) */
+    for (const name of ['formbuilder_api', 'ipp_backend']) {
+      try {
+        backend = path.resolve(__dirname, '..', '..', name, 'src', 'engine');
+        files = readdirSync(backend).filter((f) => f.endsWith('.ts'));
+        break;
+      } catch {
+        /* not checked out under this name */
+      }
     }
+    if (!files.length) return; /* the backend is not checked out next to the frontend (CI of the frontend alone) */
     for (const f of files) {
       const own = readFileSync(path.join(frontend, f), 'utf8').replace(/\r\n/g, '\n');
       const theirs = readFileSync(path.join(backend, f), 'utf8').replace(/\r\n/g, '\n');
-      expect(own.endsWith(theirs), `${f} differs: run npm run engine:sync in ipp_backend`).toBe(true);
+      expect(own.endsWith(theirs), `${f} differs: run npm run engine:sync in ${path.basename(path.dirname(path.dirname(backend)))}`).toBe(true);
     }
   });
 });
@@ -406,17 +412,18 @@ describe('subscription plans', () => {
       .filter((i) => navVisible(i, plan, () => true))
       .map((i) => i.label);
 
-  it('the sidebar hides the modules a plan leaves out, and shows the subscription only with a plan', () => {
+  it('the sidebar hides the modules a plan leaves out, and never shows the subscription to the project', () => {
     expect(links(null)).toContain('Website');
     expect(links(null)).not.toContain('Subscription');
     const basic = links({ id: 'b', name: 'Basic', features: { ...all, website: false } });
     expect(basic).not.toContain('Website');
-    expect(basic).toContain('Subscription');
+    expect(basic).not.toContain('Subscription');
     expect(basic).toContain('Forms');
+    expect(SECTIONS.flatMap((s) => s.items).some((i) => i.to === '/manage/subscription')).toBe(false);
   });
 
   it('every page of the workspace sidebar is a module of the plans, with the same name and section', () => {
-    const items = SECTIONS.flatMap((s) => s.items.map((i) => ({ ...i, section: s.title }))).filter((i) => !i.withPlan);
+    const items = SECTIONS.flatMap((s) => s.items.map((i) => ({ ...i, section: s.title })));
     expect(items.map((i) => i.feature)).toEqual(PLAN_FEATURES.map((f) => f.key));
     for (const i of items) expect(featureOf(i.feature!)).toMatchObject({ label: i.label, section: i.section });
     /* A plan without a module hides its page; Applications, Forms and Settings stay whatever the plan says. */

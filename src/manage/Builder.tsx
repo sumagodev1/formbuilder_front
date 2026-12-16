@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { ApiError } from '../api';
 import { bothDrops, DragGrip, moved, shifted, useDragSort } from '../components/DragSort';
 import { Badge, Confirm, ErrorBox, Field, Modal, Notice, Spinner, useAsync, useConfirm, useToast } from '../components/ui';
@@ -7,11 +7,15 @@ import {
   CONDITION_OPS,
   DECORATIVE_TYPES,
   FIELD_TYPES,
+  PATTERN_TYPES,
   REPEATER_CHILD_TYPES,
   UPLOAD_KINDS,
+  applicability,
   calcRefs,
   checkAnswers,
   conditionRefs,
+  emptyPages,
+  invalidPatterns,
   patternProblem,
   type AnswerValue,
   type Answers,
@@ -26,6 +30,7 @@ import {
   type PageDef,
 } from '../engine';
 import { FormRenderer } from '../forms/FormRenderer';
+import { REVIEW_MARK, stepAnswered, stepProblems, stepState, Stepper, wizardSteps } from '../forms/wizard';
 import type { FormDetail } from './Forms';
 import { sapi } from './common';
 import { useStaff } from './session';
@@ -171,6 +176,8 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
   const [error, setError] = useState<unknown>(null);
   const [preview, setPreview] = useState<{ schema: FormSchema; masters: MasterData } | null>(null);
   const [confirmPublish, setConfirmPublish] = useState(false);
+  /* Publishing was refused because of pages without a form field: they are shown until each has one. */
+  const [showEmpty, setShowEmpty] = useState(false);
   const [ask, askDialog] = useConfirm();
   const masters = useAsync(async () => (await sapi<MasterList[]>('/manage/masters')).data, []);
   const publishedKeys = useMemo(() => new Set(form.published ? allFields(form.published.schema).map((f) => f.key) : []), [form.published]);
@@ -204,6 +211,20 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
   const selectedField = selected ? (() => { const l = locate(selected); return l ? schema.pages[l.pi]!.sections[l.si]!.fields[l.fi]! : null; })() : null;
 
   const save = async (): Promise<boolean> => {
+    /* An invalid pattern is not saved (the server refuses it too): show the field that has it. */
+    const bad = invalidPatterns(schema)[0];
+    if (bad) {
+      const owner = bad.group ?? bad.field;
+      const at = locate(owner.id);
+      if (at) {
+        setPageIdx(at.pi);
+        setSelected(owner.id);
+        setPanel('field');
+      }
+      const name = `“${bad.field.label || bad.field.key}”${bad.group ? ` (in “${bad.group.label || bad.group.key}”)` : ''}`;
+      setError(new Error(`Invalid regular expression in ${name}. Please check the syntax. The draft was not saved.`));
+      return false;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -250,6 +271,15 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
 
   const fieldsForRules = allFields(schema).filter((f) => !DECORATIVE_TYPES.includes(f.type) && f.type !== 'repeater');
   const issueFor = (key: string) => issues.filter((i) => i.path === `fields.${key}` || i.path.startsWith(`fields.${key}.`));
+  /* Pages with no form field: the form is not published until each has one (the server refuses it too). Never deleted for the user. */
+  const empty = emptyPages(schema);
+  const emptyIds = new Set(empty.map((e) => e.page.id));
+  const markEmpty = showEmpty || issues.some((i) => /^pages\.\d+\.fields$/.test(i.path));
+  const isEmptyPage = (p: PageDef) => markEmpty && emptyIds.has(p.id);
+  const openPage = (i: number) => { setPageIdx(i); setPanel('page'); setSelected(null); };
+  useEffect(() => {
+    if (!empty.length) setShowEmpty(false);
+  }, [empty.length]);
 
   return (
     <div className="stack">
@@ -262,10 +292,23 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
         <div className="row">
           {editable ? <button className="btn" disabled={busy || !dirty} onClick={save}>Save draft</button> : null}
           <button className="btn" disabled={busy} onClick={async () => { if (editable && dirty && !(await save())) return; try { const r = await sapi<{ schema: FormSchema; masters: MasterData }>(`/manage/forms/${form.id}/preview`); setPreview(editable ? { schema, masters: r.data.masters } : r.data); } catch (e) { setError(e); } }}>Preview</button>
-          {s.can('forms.publish') && form.state !== 'ARCHIVED' ? <button className="btn primary" disabled={busy || (!form.draft && !dirty && revision === 0)} onClick={async () => { if (dirty && !(await save())) return; setConfirmPublish(true); }}>Publish</button> : null}
+          {s.can('forms.publish') && form.state !== 'ARCHIVED' ? <button className="btn primary" disabled={busy || (!form.draft && !dirty && revision === 0)} onClick={async () => { if (empty.length) { setShowEmpty(true); openPage(empty[0]!.index); return; } if (dirty && !(await save())) return; setConfirmPublish(true); }}>Publish</button> : null}
         </div>
       </div>
       <ErrorBox error={error} />
+      {showEmpty && empty.length ? (
+        <Notice tone="error">
+          <strong>{empty.length === 1 ? 'The form cannot be published: a page has no form fields.' : `The form cannot be published: ${empty.length} pages have no form fields.`}</strong>
+          <ul>
+            {empty.map((e) => (
+              <li key={e.page.id}>
+                <button className="link" onClick={() => openPage(e.index)}>Page {e.index + 1} “{e.page.title || 'Untitled'}”</button> has no form fields.
+              </li>
+            ))}
+          </ul>
+          <span className="small">Add at least one field to each of these pages, or delete the pages you do not need, then publish. Headings, paragraphs, dividers and inactive fields do not count as form fields.</span>
+        </Notice>
+      ) : null}
       {issues.length ? (
         <Notice tone="warn">
           <strong>Fix these before publishing:</strong>
@@ -285,9 +328,12 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
             {schema.pages.map((p, i) => (
               <div key={p.id} className={`page-row ${pageDrag.cls(i)}`} {...pageDrag.row(i)} {...(editable && schema.pages.length > 1 ? pageDrag.handle(i) : {})}>
                 {editable && schema.pages.length > 1 ? <DragGrip /> : null}
-                <button className={i === pageIdx && panel !== 'rules' && panel !== 'json' ? 'active' : ''} onClick={() => { setPageIdx(i); setPanel('page'); setSelected(null); }}>
+                <button className={`${i === pageIdx && panel !== 'rules' && panel !== 'json' ? 'active' : ''}${isEmptyPage(p) ? ' empty' : ''}`} onClick={() => openPage(i)}>
                   <span>{i + 1}. {p.title || 'Untitled'}</span>
-                  {p.visibleWhen ? <span title="Shown only when its condition holds">◐</span> : null}
+                  <span className="page-marks">
+                    {isEmptyPage(p) ? <span className="page-empty" title="This page has no form fields">No fields</span> : null}
+                    {p.visibleWhen ? <span title="Shown only when its condition holds">◐</span> : null}
+                  </span>
                 </button>
               </div>
             ))}
@@ -304,6 +350,7 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
               <h3>{page.title || 'Untitled page'}</h3>
               <button className="btn sm" onClick={() => { setPanel('page'); setSelected(null); }}>Page settings</button>
             </div>
+            {isEmptyPage(page) ? <Notice tone="error">This page has no form fields. {editable ? 'Add a field to it, or delete the page in Page settings, before publishing.' : 'A field has to be added to it before the form can be published.'}</Notice> : null}
             {page.sections.map((sec, si) => (
               <div key={sec.id} className={`section-box stack tight ${sectionDrag.cls(si)} ${fieldDrag.cls(sec.fields.length, si) === 'drop-before' ? 'drop-into' : ''}`} {...bothDrops(sectionDrag.row(si), fieldDrag.zone(si, sec.fields.length))}>
                 <div className="row between">
@@ -512,17 +559,84 @@ function num(v: string): number | undefined {
 const IDENTIFIER_RE = /phone|mobile|\bcell|contact|whats\s?app|\btel\b|aadh?aar|\bpin\b|pin\s?code|postal|zip|account\s?no|\bid\s?no/i;
 export const looksLikeIdentifier = (f: Pick<FieldDef, 'type' | 'label' | 'key'>) => f.type === 'number' && (IDENTIFIER_RE.test(f.label) || IDENTIFIER_RE.test(f.key.replace(/_/g, ' ')));
 
+type Checks = NonNullable<FieldDef['validation']>;
+
+/* A field's checks with a change: settings set to nothing are dropped, and so are checks left empty. */
+function withChecks(v: Checks, patch: Partial<Checks>): Checks | undefined {
+  const next = { ...v, ...patch };
+  for (const k of Object.keys(next) as (keyof typeof next)[]) if (next[k] === undefined || next[k] === '' || next[k] === false) delete next[k];
+  return Object.keys(next).length ? next : undefined;
+}
+
+export const VALID_PATTERN = '🟢 Valid regular expression.';
+export const INVALID_PATTERN = '🔴 Invalid regular expression. Please check the syntax.';
+
+/*
+ * The optional pattern of a field, with its message. It is checked as it is typed (the reason shows below it) and on
+ * Validate; a draft with an invalid pattern is not saved. Compact: the form used for the fields of a repeating group.
+ */
+function PatternChecks({ v, setV, hint, compact }: { v: Checks; setV: (patch: Partial<Checks>) => void; hint?: ReactNode; compact?: boolean }) {
+  const id = useId();
+  /* The pattern that Validate was last pressed for: the result is shown until the pattern changes. */
+  const [validated, setValidated] = useState<string | null>(null);
+  const problem = v.pattern ? patternProblem(v.pattern) : null;
+  const result = validated !== null && validated === v.pattern ? (problem ? INVALID_PATTERN : VALID_PATTERN) : null;
+  const note = problem ? `${id}-err` : hint && !compact ? `${id}-hint` : undefined;
+  const input = (
+    <div className="row" style={{ flexWrap: 'nowrap', gap: compact ? 4 : 8 }}>
+      <input
+        id={id}
+        className={`inp mono${compact ? ' small' : ''}`}
+        style={{ flex: 1, minWidth: 0 }}
+        aria-label={compact ? 'Pattern (regular expression)' : undefined}
+        placeholder={compact ? 'Pattern (regular expression), optional' : undefined}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={note}
+        value={v.pattern ?? ''}
+        onChange={(e) => setV({ pattern: e.target.value || undefined })}
+      />
+      <button type="button" className={`btn${compact ? ' sm' : ''}`} style={{ flexShrink: 0 }} disabled={!v.pattern} onClick={() => setValidated(v.pattern ?? null)}>
+        Validate
+      </button>
+    </div>
+  );
+  const below = (
+    <>
+      {result ? <span className={problem ? 'err' : 'ok-text'} role="status">{result}</span> : null}
+      {problem ? <span className="err" id={`${id}-err`} role="alert">{problem}</span> : hint && !compact ? <span className="hint" id={`${id}-hint`}>{hint}</span> : null}
+    </>
+  );
+  const message = v.pattern ? (
+    compact ? (
+      <input className="inp small" aria-label="Pattern message" placeholder="Message when the answer does not match (optional)" value={v.patternMessage ?? ''} onChange={(e) => setV({ patternMessage: e.target.value || undefined })} />
+    ) : (
+      <Field label="Pattern message"><input className="inp" value={v.patternMessage ?? ''} onChange={(e) => setV({ patternMessage: e.target.value || undefined })} /></Field>
+    )
+  ) : null;
+  return compact ? (
+    <div className="stack tight">
+      {input}
+      {below}
+      {message}
+    </div>
+  ) : (
+    <>
+      <div className="field">
+        <label htmlFor={id}>Pattern (regular expression)</label>
+        {input}
+        {below}
+      </div>
+      {message}
+    </>
+  );
+}
+
 function FieldInspector({ field: f, editable, keyLocked, takenKeys, fields, masters, issues, onChange, publishedOptions }: { field: FieldDef; editable: boolean; keyLocked: boolean; takenKeys: Set<string>; fields: FieldDef[]; masters: MasterList[]; issues: { message: string }[]; onChange: (f: FieldDef) => void; publishedOptions?: Set<string> }) {
   const set = (patch: Partial<FieldDef>) => onChange({ ...f, ...patch });
   const v = f.validation ?? {};
-  const setV = (patch: Partial<NonNullable<FieldDef['validation']>>) => {
-    const next = { ...v, ...patch };
-    for (const k of Object.keys(next) as (keyof typeof next)[]) if (next[k] === undefined || next[k] === '' || next[k] === false) delete next[k];
-    set({ validation: Object.keys(next).length ? next : undefined });
-  };
+  const setV = (patch: Partial<Checks>) => set({ validation: withChecks(v, patch) });
   const decorative = DECORATIVE_TYPES.includes(f.type);
   const isText = ['text', 'textarea', 'email', 'phone', 'url'].includes(f.type);
-  const pattern = v.pattern ? patternProblem(v.pattern) : null;
   return (
     <fieldset disabled={!editable} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
       <div className="row between">
@@ -597,12 +711,7 @@ function FieldInspector({ field: f, editable, keyLocked, takenKeys, fields, mast
                 <Field label="Max length (characters)"><input className="inp" type="number" min={1} value={v.maxLength ?? ''} onChange={(e) => setV({ maxLength: num(e.target.value) })} /></Field>
               </div>
             ) : null}
-            {isText ? (
-              <>
-                <Field label="Pattern (regular expression)" error={pattern} hint="Whole answer must match. Bounded patterns only, e.g. [A-Z]{5}[0-9]{4}[A-Z]"><input className="inp mono" value={v.pattern ?? ''} onChange={(e) => setV({ pattern: e.target.value || undefined })} /></Field>
-                {v.pattern ? <Field label="Pattern message"><input className="inp" value={v.patternMessage ?? ''} onChange={(e) => setV({ patternMessage: e.target.value || undefined })} /></Field> : null}
-              </>
-            ) : null}
+            {isText ? <PatternChecks v={v} setV={setV} hint="Whole answer must match. Bounded patterns only, e.g. [A-Z]{5}[0-9]{4}[A-Z]" /> : null}
             {f.type === 'number' ? (
               <>
                 {looksLikeIdentifier(f) ? (
@@ -615,6 +724,7 @@ function FieldInspector({ field: f, editable, keyLocked, takenKeys, fields, mast
                   <Field label="Largest value" hint="A value, not a number of digits"><input className="inp" type="number" value={v.max ?? ''} onChange={(e) => setV({ max: num(e.target.value) })} /></Field>
                   <Field label="Decimals"><input className="inp" type="number" min={0} max={6} value={v.decimals ?? ''} onChange={(e) => setV({ decimals: num(e.target.value) })} /></Field>
                 </div>
+                <PatternChecks v={v} setV={setV} hint="The number as saved must match (12.5, not 12.50). Bounded patterns only, e.g. [1-9][0-9]{5}" />
               </>
             ) : null}
             {f.type === 'date' || f.type === 'datetime' ? (
@@ -660,7 +770,7 @@ function FieldInspector({ field: f, editable, keyLocked, takenKeys, fields, mast
               </>
             ) : null}
             {['text', 'email', 'phone', 'number', 'url'].includes(f.type) ? (
-              <Field label="Unique answer" hint="No two submitted applications may share it (also trashed ones)">
+              <Field label="Unique answer" hint="No two submitted applications may share it">
                 <select className="inp" value={v.unique ?? ''} onChange={(e) => setV({ unique: (e.target.value || undefined) as 'form' | 'project' | undefined })}>
                   <option value="">Not required</option>
                   <option value="form">Unique within this form</option>
@@ -803,6 +913,9 @@ function RepeaterEditor({ field: f, onChange }: { field: FieldDef; onChange: (f:
           </div>
           {['select', 'radio'].includes(c.type) ? (
             <input className="inp small" aria-label="Options" placeholder="Options, comma-separated" value={(c.options ?? []).map((o) => o.label).join(', ')} onChange={(e) => set({ fields: r.fields.map((x, j) => (j === i ? { ...x, options: e.target.value.split(',').map((t) => t.trim()).filter(Boolean).map((t) => ({ value: t.toLowerCase().replace(/[^a-z0-9]+/g, '_'), label: t })) } : x)) })} />
+          ) : null}
+          {PATTERN_TYPES.includes(c.type) ? (
+            <PatternChecks compact v={c.validation ?? {}} setV={(patch) => set({ fields: r.fields.map((x, j) => (j === i ? { ...x, validation: withChecks(x.validation ?? {}, patch) } : x)) })} />
           ) : null}
         </div>
       ))}
@@ -992,24 +1105,72 @@ function PreviewModal({ schema, masters, onClose }: { schema: FormSchema; master
   const [answers, setAnswers] = useState<Answers>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [i, setI] = useState(0);
-  const pages = schema.pages;
-  if (!pages.length) return <Modal title="Preview" onClose={onClose}><Spinner /></Modal>;
-  const page = pages[Math.min(i, pages.length - 1)]!;
+  const [furthest, setFurthest] = useState(0);
+  /* The same steps as the candidate's wizard; steps.length is the review. */
+  const app = useMemo(() => applicability(schema, answers, { today, masters }), [schema, answers, today, masters]);
+  const steps = useMemo(() => wizardSteps(schema, app), [schema, app]);
+  const problems = useMemo(() => stepProblems(schema, steps, answers, { today, masters }), [schema, steps, answers, today, masters]);
+  if (!schema.pages.length) return <Modal title="Preview" onClose={onClose}><Spinner /></Modal>;
+  const at = Math.min(i, steps.length);
+  const step = steps[at];
+  const go = (n: number) => {
+    setI(n);
+    setFurthest((f) => Math.max(f, n));
+  };
+  /* Next checks the step as the candidate's Next does; the stepper itself opens any step, to look at the design. */
+  const next = () => {
+    if (!step) return go(steps.length);
+    const r = checkAnswers(schema, {}, { ctx: { today, masters }, stored: answers, scope: { kind: 'pages', pageIds: [step.pageId] } });
+    const mine = Object.fromEntries(Object.entries(r.errors).filter(([k]) => step.keys.includes(k)));
+    setErrors(mine);
+    if (!Object.keys(mine).length) go(at + 1);
+  };
+  const marks = { current: at, furthest, problems, answered: steps.map((s) => stepAnswered(s, answers)), flagged: steps.map((s) => s.keys.some((k) => errors[k])) };
   return (
     <Modal title="Preview (nothing is saved)" wide onClose={onClose}>
-      <div className="steps">{pages.map((p, n) => <button key={p.id} className={n === i ? 'current' : ''} onClick={() => setI(n)}><span className="n">{n + 1}</span>{p.title}</button>)}</div>
-      <FormRenderer
-        schema={schema}
-        masters={masters}
-        answers={answers}
-        errors={errors}
-        today={today}
-        pageId={page.id}
-        onChange={(k: string, v: AnswerValue) => setAnswers((a) => { const n = { ...a }; if (v === null || v === '') delete n[k]; else n[k] = v; return n; })}
+      <Stepper
+        items={[...steps.map((s) => ({ id: s.id, title: s.title })), { id: 'review', title: 'Review', mark: REVIEW_MARK }]}
+        current={at}
+        states={[...steps.map((_, n) => stepState(n, marks)), at === steps.length ? 'current' : 'pending']}
+        onPick={go}
       />
+      <p className="small muted mb">{step ? `Step ${at + 1} of ${steps.length}` : 'Final step · Review'}</p>
+      {step ? (
+        <>
+          {schema.pages.length > 1 && step.pageTitle !== step.title ? <p className="small muted">{step.pageTitle}</p> : null}
+          <h3 className="mb">{step.title}</h3>
+          <FormRenderer
+            schema={schema}
+            masters={masters}
+            answers={answers}
+            errors={errors}
+            today={today}
+            pageId={step.pageId}
+            sectionIds={step.sectionIds}
+            onChange={(k: string, v: AnswerValue) => setAnswers((a) => { const n = { ...a }; if (v === null || v === '') delete n[k]; else n[k] = v; return n; })}
+          />
+        </>
+      ) : (
+        <FormRenderer
+          schema={schema}
+          masters={masters}
+          answers={answers}
+          errors={errors}
+          today={today}
+          pageId="all"
+          readOnly
+          onChange={() => undefined}
+          onEditSection={(id) => go(steps.findIndex((s) => s.sectionIds.includes(id)))}
+          sectionTitles={Object.fromEntries(steps.map((s) => [s.sectionIds[0]!, s.title]))}
+        />
+      )}
       <div className="modal-actions">
-        <button className="btn" onClick={() => { const r = checkAnswers(schema, {}, { ctx: { today, masters }, stored: answers, scope: { kind: 'pages', pageIds: [page.id] } }); setErrors(r.errors); }}>Check this page</button>
-        <button className="btn" onClick={() => { const r = checkAnswers(schema, {}, { ctx: { today, masters }, stored: answers, scope: { kind: 'all' } }); setErrors(r.errors); }}>Check as a submission</button>
+        {at > 0 ? <button className="btn" onClick={() => go(at - 1)}>← Previous</button> : null}
+        {step ? (
+          <button className="btn primary" onClick={next}>{at < steps.length - 1 ? 'Next →' : 'Review answers →'}</button>
+        ) : (
+          <button className="btn primary" onClick={() => { const r = checkAnswers(schema, {}, { ctx: { today, masters }, stored: answers, scope: { kind: 'all' } }); setErrors(r.errors); }}>Check as a submission</button>
+        )}
         {errors._eligibility ? <span className="err">{errors._eligibility}</span> : null}
       </div>
     </Modal>

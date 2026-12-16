@@ -4,6 +4,7 @@ import { api, keys, type Options } from '../api';
 import { ActivityTable, B, DateRange, DAY, dayStart, detailLines, fieldNames, humanize, listOf, personOf, textOf, useAddressFilters, UUID_RE, Who, type Described, type Tone } from '../components/activity';
 import { Empty, ErrorBox, PageHead, Pager, Spinner, fmtDate, useAsync } from '../components/ui';
 import { usePlatform } from './SuperAdmin';
+import { describeSecurity } from './admin-shared';
 
 /*
  * Platform activity: what Super Admins did, as sentences ("Deactivated the administrator Asha in Seminar on AWS"), by
@@ -43,6 +44,7 @@ export const ACTIVITY_KINDS: [string, string][] = [
   ['plans', 'Subscription plans'],
   ['super_admins', 'Super Admins'],
   ['settings', 'Platform settings'],
+  ['people', 'People'],
 ];
 
 /* The names the forms give the fields, for "Changed: …". */
@@ -98,6 +100,8 @@ const text = textOf;
 const names = listOf;
 const labels = fieldNames;
 const expiry = (v: unknown) => (text(v) ? fmtDate(v as string) : 'no expiry');
+const count = (n: unknown, one: string, many: string) => (typeof n === 'number' ? `${n} ${n === 1 ? one : many}` : null);
+const FILE_FORMATS: Record<string, string> = { CSV: 'CSV', XLSX: 'Excel' };
 const projects = (n: unknown) => (typeof n === 'number' ? `${n} ${n === 1 ? 'project has' : 'projects have'} this plan` : null);
 
 /* A name, and the e-mail address beside it when there is one. */
@@ -206,7 +210,59 @@ export function describeActivity(r: ActivityRow): Described {
     case 'plan.deleted':
       return say('Plan', 'red', <>Deleted the plan {plan}</>);
 
+    case 'people.exported':
+      notes.push(
+        [
+          FILE_FORMATS[text(d.format) ?? ''] ?? text(d.format),
+          d.by === 'applications' ? 'One row per application' : 'One row per person',
+          count(d.columns, 'column', 'columns'),
+        ].filter(Boolean).join(' · '),
+      );
+      notes.push(
+        [
+          typeof d.projects === 'number' && d.projects > 0 ? count(d.projects, 'project', 'projects') : 'All projects',
+          typeof d.filters === 'number' && d.filters > 0 ? count(d.filters, 'filter', 'filters') : 'no filters',
+        ].join(' · '),
+      );
+      return say('People', 'blue', <>Downloaded <B>{count(d.rows, 'row', 'rows') ?? 'the list'}</B> of People</>);
+    case 'people.settings_updated': {
+      const quick = names(d.quickFilters);
+      const columns = names(d.columns);
+      notes.push([count(d.fields, 'field', 'fields'), count(d.filters, 'filter', 'filters')].filter(Boolean).join(' · '));
+      if (quick.length) notes.push(`Quick filters: ${quick.join(', ')}`);
+      if (columns.length) notes.push(`Columns: ${columns.join(', ')}`);
+      if (typeof d.autoFields === 'boolean') notes.push(d.autoFields ? 'New form fields are added automatically' : 'New form fields are not added automatically');
+      return say('People', 'indigo', 'Changed the People settings');
+    }
+    case 'people.settings_reset':
+      return say('People', 'amber', 'Reset the People settings to the fields of the forms');
+    case 'people.view_created':
+      return say('People', 'green', <>Saved the view <B>{text(d.name) ?? 'without a name'}</B></>);
+    case 'people.view_updated':
+      if (text(d.from) && d.from !== d.name) notes.push(`Renamed from ${d.from as string}`);
+      return say('People', 'indigo', <>Changed the saved view <B>{text(d.name) ?? 'without a name'}</B></>);
+    case 'people.view_deleted':
+      return say('People', 'red', <>Deleted the saved view <B>{text(d.name) ?? 'without a name'}</B></>);
+    case 'people.merged':
+      if (typeof d.applications === 'number') notes.push(`${count(d.applications, 'application', 'applications')} moved`);
+      return say('People', 'amber', <>Merged <B>{text(d.from) ?? 'a person'}</B> into <B>{text(d.into) ?? 'a person'}</B></>);
+    case 'people.marked_distinct':
+      return say('People', 'indigo', <>Marked <B>{text(d.person) ?? 'a person'}</B> and <B>{text(d.other) ?? 'a person'}</B> as different people</>);
+    case 'people.separated':
+      return say('People', 'amber', <>Moved application <B>{text(d.application) ?? 'without a number'}</B> from <B>{text(d.from) ?? 'a person'}</B> to a new person <B>{text(d.to) ?? ''}</B></>);
+    case 'document.opened':
+      if (d.from === 'people') return say('People', undefined, <>Opened a document of an applicant in {project}</>);
+      notes.push(...detailLines(d));
+      return say('Document', undefined, <>Opened a document{r.project_id ? <> in {project}</> : null}</>);
+
     default:
+      /* Project Admin Management: worded as in the security log. */
+      if (/^(project\.admin_|project\.admins_|admin_role\.|platform\.security_settings)/.test(r.action)) {
+        const sec = describeSecurity({ action: r.action, details: r.details, project_name: r.project_name });
+        notes.push(...sec.notes);
+        const tag = r.action.startsWith('admin_role.') ? 'Admin role' : r.action.startsWith('platform.') ? 'Security' : 'Project admin';
+        return say(tag, sec.failed ? 'red' : 'indigo', r.resource === 'user' && r.target_name ? <>{sec.label}: {person}</> : sec.label);
+      }
       /* An action this page does not know yet: its name and details in words, never as code. */
       notes.push(...detailLines(d));
       return say(humanize(r.action.split('.')[0] ?? r.action), undefined, <>{humanize(r.action)}{r.project_id ? <> in {project}</> : null}</>);

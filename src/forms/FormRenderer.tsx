@@ -49,6 +49,11 @@ export interface RendererProps {
   files?: FileHandlers;
   /* The review: an Edit button per page leading back to it. */
   onEditPage?: (pageId: string) => void;
+  /* Only these sections of the page (a wizard step of one section): the step's heading is their title. */
+  sectionIds?: string[] | null;
+  /* The review of a form filled section by section: an Edit button per section, with these titles for untitled ones. */
+  onEditSection?: (sectionId: string) => void;
+  sectionTitles?: Record<string, string>;
 }
 
 const ACCEPT: Record<string, string> = {
@@ -78,25 +83,37 @@ export function FormRenderer(props: RendererProps) {
 }
 
 function PageView(props: RendererProps & { page: PageDef; showTitle: boolean; app: ReturnType<typeof applicability> }) {
-  const { page, app } = props;
+  const { page, app, sectionIds } = props;
+  const on = page.sections.filter((s) => app.sections.get(s.id));
+  /* A page of one untitled section: its Edit button goes with the page's title (no second heading of the same name). */
+  const solo = props.onEditSection && on.length === 1 && !on[0]!.title ? on[0]! : null;
   return (
     <section className="stack" aria-label={page.title}>
       {props.showTitle ? (
         <div className="pub-review-head">
           <h2>{page.title}</h2>
-          {props.onEditPage ? (
-            <button type="button" className="btn sm no-print" onClick={() => props.onEditPage!(page.id)}>
+          {props.onEditPage || solo ? (
+            <button type="button" className="btn sm no-print" onClick={() => (solo ? props.onEditSection!(solo.id) : props.onEditPage!(page.id))}>
               Edit
             </button>
           ) : null}
         </div>
       ) : null}
-      {page.description && !props.showTitle ? <Markdown text={page.description} className="muted" /> : null}
-      {page.sections
-        .filter((s) => app.sections.get(s.id))
+      {page.description && !props.showTitle && (!sectionIds || sectionIds.includes(on[0]?.id ?? '')) ? <Markdown text={page.description} className="muted" /> : null}
+      {on
+        .filter((s) => !sectionIds || sectionIds.includes(s.id))
         .map((s) => (
           <div key={s.id} className="stack">
-            {s.title ? <h3 className="section-title">{s.title}</h3> : null}
+            {props.onEditSection && s !== solo ? (
+              <div className="pub-review-head">
+                <h3 className="section-title">{s.title || props.sectionTitles?.[s.id] || ''}</h3>
+                <button type="button" className="btn sm no-print" onClick={() => props.onEditSection!(s.id)}>
+                  Edit
+                </button>
+              </div>
+            ) : s.title && !sectionIds ? (
+              <h3 className="section-title">{s.title}</h3>
+            ) : null}
             {s.description ? <Markdown text={s.description} className="muted small" /> : null}
             <div className="grid">
               {s.fields.map((f) => {

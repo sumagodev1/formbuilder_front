@@ -11,8 +11,8 @@ import { ExportsPage, ProgressPage, ReportsPage } from './manage/Insights';
 import { ActivityPage } from './manage/Activity';
 import { firstPage, WorkspaceLayout } from './manage/Layout';
 import { RolesPage, UsersPage } from './manage/People';
+import { ProfilePage, SecurityPage } from './manage/Security';
 import { RequireStaff, StaffProvider, useStaff } from './manage/session';
-import SubscriptionPage from './manage/Subscription';
 import FormPage from './public/FormPage';
 import { PlatformInfoProvider, usePlatformInfo } from './platform';
 
@@ -85,8 +85,8 @@ export default function App() {
                   <Route path="trash" element={guard(['applications.restore', 'applications.purge'], <ApplicationsPage trash />, 'trash')} />
                   <Route path="exports" element={guard('applications.export', <ExportsPage />, 'exports')} />
                   <Route path="settings" element={guard('settings.view', <SettingsPage />)} />
-                  <Route path="subscription" element={guard('settings.view', <SubscriptionPage />)} />
-                  <Route path="profile" element={<ChangePasswordPage inWorkspace />} />
+                  <Route path="security" element={guard(['users.sessions', 'audit.sign_ins'], <SecurityPage />)} />
+                  <Route path="profile" element={<ProfilePage />} />
                   <Route path="*" element={<Navigate to="/manage" replace />} />
                 </Route>
               </Routes>

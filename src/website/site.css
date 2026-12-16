@@ -577,14 +577,14 @@
 .ws-bg-white .ws-cta-inline {
   background: var(--ws-soft);
 }
-.ws-cta-inline p {
+.ws-cta-inline-title {
   margin: 0;
   font-weight: 700;
   color: var(--ws-heading);
   font-size: 1.05rem;
 }
-.ws-cta-inline p span {
-  display: block;
+/* The strip's text is a rich text (its own paragraphs, lists, links). */
+.ws-cta-inline-sub {
   font-weight: 500;
   font-size: 0.92rem;
   color: var(--ws-muted);
@@ -2057,6 +2057,12 @@
 }
 .ws-footer .ws-md {
   max-width: 42ch;
+}
+.ws-footer .ws-footer-cta-text {
+  margin-bottom: 1em;
+}
+.ws-footer-bottom .ws-md {
+  max-width: none;
 }
 .ws-footer .ws-actions {
   flex-direction: column;

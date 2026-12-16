@@ -9,7 +9,8 @@ import {
   BACKGROUNDS,
   checkSite,
   EDITOR_TOOLS,
-  FOOTER_DESCRIPTION_LEVEL,
+  FOOTER_RICH_TEXTS,
+  FOOTER_TEXT_LEVEL,
   richPlainText,
   toolsFor,
   type EditorTool,
@@ -955,7 +956,7 @@ function HeaderFooterEditor({ site, update, contact }: { site: SiteConfig; updat
       </label>
       {f.enabled ? (
         <>
-          <RichField label="Description" level={FOOTER_DESCRIPTION_LEVEL} max={600} value={f.description} onChange={(v) => setF('description', v)} />
+          <RichField label="Description" level={FOOTER_TEXT_LEVEL} max={FOOTER_RICH_TEXTS.description} value={f.description} onChange={(v) => setF('description', v)} />
           <label className="check">
             <input type="checkbox" checked={f.showQuickLinks} onChange={(e) => setF('showQuickLinks', e.target.checked)} /> Quick links (the menu)
           </label>
@@ -978,24 +979,18 @@ function HeaderFooterEditor({ site, update, contact }: { site: SiteConfig; updat
               <Field label="Phone" hint={contact?.phone ? `Empty: the project's ${contact.phone}` : undefined}>
                 <input className="inp" value={f.phone} maxLength={40} onChange={(e) => setF('phone', e.target.value)} />
               </Field>
-              <Field label="Address">
-                <textarea className="inp" rows={2} value={f.address} maxLength={300} onChange={(e) => setF('address', e.target.value)} />
-              </Field>
+              <RichField label="Address" level={FOOTER_TEXT_LEVEL} max={FOOTER_RICH_TEXTS.address} value={f.address} onChange={(v) => setF('address', v)} />
             </>
           ) : null}
           <Field label="Call to action: heading">
             <input className="inp" value={f.ctaTitle} maxLength={60} onChange={(e) => setF('ctaTitle', e.target.value)} />
           </Field>
-          <Field label="Call to action: text">
-            <textarea className="inp" rows={2} value={f.ctaText} maxLength={300} onChange={(e) => setF('ctaText', e.target.value)} />
-          </Field>
+          <RichField label="Call to action: text" level={FOOTER_TEXT_LEVEL} max={FOOTER_RICH_TEXTS.ctaText} value={f.ctaText} onChange={(v) => setF('ctaText', v)} />
           <ButtonsEditor label="Footer buttons" max={2} value={f.buttons} onChange={(v) => setF('buttons', v)} />
           <Field label="Copyright line" hint="The year is added in front.">
             <input className="inp" value={f.copyright} maxLength={200} onChange={(e) => setF('copyright', e.target.value)} />
           </Field>
-          <Field label="Small note">
-            <input className="inp" value={f.note} maxLength={300} onChange={(e) => setF('note', e.target.value)} />
-          </Field>
+          <RichField label="Small note" level={FOOTER_TEXT_LEVEL} max={FOOTER_RICH_TEXTS.note} value={f.note} onChange={(v) => setF('note', v)} />
         </>
       ) : null}
     </div>

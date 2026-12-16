@@ -130,6 +130,15 @@ export function PlatformLayout() {
           <NavLink to="/super-admin" end>Dashboard</NavLink>
           <NavLink to="/super-admin/projects">Projects</NavLink>
           <NavLink to="/super-admin/plans">Subscription plans</NavLink>
+          <NavLink to="/super-admin/people">People</NavLink>
+          <div className="section">Project Admin Management</div>
+          <NavLink to="/super-admin/project-admins">Project Admins</NavLink>
+          <NavLink to="/super-admin/admin-roles">Roles &amp; Permissions</NavLink>
+          <NavLink to="/super-admin/access">Access Management</NavLink>
+          <NavLink to="/super-admin/sessions">Session Management</NavLink>
+          <NavLink to="/super-admin/admin-security">Security &amp; 2FA Settings</NavLink>
+          <NavLink to="/super-admin/security-log">Security Audit Log</NavLink>
+          <div className="section">Platform</div>
           <NavLink to="/super-admin/admins">Super Admins</NavLink>
           <NavLink to="/super-admin/activity">Platform activity</NavLink>
           <NavLink to="/super-admin/settings">Platform settings</NavLink>
@@ -275,11 +284,12 @@ export function PlatformProjects() {
         <div className="card flush">
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Project</th><th>Path</th><th>Status</th><th>Forms</th><th>Members</th><th>Submissions</th><th>Drafts</th><th>Plan / expiry</th></tr></thead>
+              <thead><tr><th>Code</th><th>Project</th><th>Path</th><th>Status</th><th>Forms</th><th>Members</th><th>Submissions</th><th>Drafts</th><th>Plan / expiry</th></tr></thead>
               <tbody>
                 {list.data.data.map((p) => (
                   <tr key={p.id}>
-                    <td><Link to={`/super-admin/projects/${p.id}`}><strong>{p.name}</strong></Link><div className="small muted">{p.code}</div></td>
+                    <td className="mono small">{p.code}</td>
+                    <td><Link to={`/super-admin/projects/${p.id}`}><strong>{p.name}</strong></Link></td>
                     <td className="mono small">/{p.slug}</td>
                     <td><StatusBadge status={p.status} expired={p.expired} /></td>
                     <td>{p.stats?.published_forms ?? 0} / {p.stats?.forms ?? 0}</td>
@@ -299,11 +309,19 @@ export function PlatformProjects() {
   );
 }
 
+/* What creating a project answers; the code is the one the server generated (PRJ-0001, …). */
+interface CreatedProject {
+  id: string;
+  code?: string;
+  slug: string;
+  admin: { existingUser: boolean; inviteUrl: string | null };
+}
+
 export function PlatformNewProject() {
-  const [v, setV] = useState({ name: '', code: '', slug: '', description: '', status: 'ACTIVE', timezone: 'Asia/Kolkata', adminName: '', adminEmail: '', mode: 'invite', password: '' });
+  const [v, setV] = useState({ name: '', slug: '', description: '', status: 'ACTIVE', timezone: 'Asia/Kolkata', adminName: '', adminEmail: '', mode: 'invite', password: '' });
   const [sub, setSub] = useState<SubscriptionValue>({ planId: '', maxForms: '', maxSubmissions: '', maxUsers: '', maxStorageMb: '', expiresLocal: '' });
   const [slugTouched, setSlugTouched] = useState(false);
-  const [result, setResult] = useState<{ id: string; slug: string; admin: { existingUser: boolean; inviteUrl: string | null } } | null>(null);
+  const [result, setResult] = useState<CreatedProject | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -318,6 +336,7 @@ export function PlatformNewProject() {
     return (
       <div className="card" style={{ maxWidth: 640 }}>
         <h2>Project created</h2>
+        {result.code ? <p className="mt">Project code: <strong className="mono">{result.code}</strong></p> : null}
         <p className="mt">Public address: <code>{window.location.origin}/{result.slug}</code></p>
         {result.admin.existingUser ? <Notice tone="info">The administrator already had an account: this project was added to it. They were told by e-mail.</Notice> : v.mode === 'password' ? <Notice tone="info">The administrator signs in at /manage with the temporary password you chose and must change it at once.</Notice> : <Notice tone="ok">An invitation was e-mailed to {v.adminEmail}.</Notice>}
         {result.admin.inviteUrl ? <Notice tone="warn">E-mail is not configured on this server. Share this one-time invitation link: <code className="mono small" style={{ wordBreak: 'break-all' }}>{result.admin.inviteUrl}</code> <CopyButton text={result.admin.inviteUrl} /></Notice> : null}
@@ -337,17 +356,15 @@ export function PlatformNewProject() {
           /* Every rule the page can check itself at once (the server's wording); the server checks all of it again. */
           check({
             name: !v.name.trim() && 'Project name is required',
-            code: !/^[A-Z][A-Z0-9-]{1,19}$/.test(v.code.trim().toUpperCase()) && 'Code: 2–20 capital letters, digits or hyphens, starting with a letter',
             ...subscriptionProblems(sub, v.timezone),
             'admin.name': nameProblem(v.adminName),
             'admin.email': emailProblem(v.adminEmail),
             'admin.password': v.mode === 'password' && passwordProblem(v.password),
           });
-          const r = await papi<{ id: string; slug: string; admin: { existingUser: boolean; inviteUrl: string | null } }>('/platform/projects', {
+          const r = await papi<CreatedProject>('/platform/projects', {
             method: 'POST',
             body: {
               name: v.name,
-              code: v.code,
               slug: v.slug || undefined,
               description: v.description || null,
               status: v.status,
@@ -374,7 +391,7 @@ export function PlatformNewProject() {
       <div className="card">
         <div className="grid2">
           <Field label="Project name" required error={fields.name}><input className="inp" value={v.name} onChange={(e) => set('name', e.target.value)} autoFocus /></Field>
-          <Field label="Code" required error={fields.code} hint="Short identifier, e.g. INT26"><input className="inp mono" value={v.code} onChange={(e) => set('code', e.target.value.toUpperCase())} /></Field>
+          <Field label="Project code" hint="Assigned when the project is created (PRJ-0001, PRJ-0002, …) and never changes"><input className="inp mono" placeholder="Generated automatically" disabled /></Field>
           <Field label="Public path" error={fields.slug} hint={`${window.location.origin}/${v.slug || 'path'}`}><input className="inp mono" value={v.slug} onChange={(e) => { setSlugTouched(true); set('slug', e.target.value.toLowerCase()); }} /></Field>
           <Field label="Time zone" error={fields.timezone}><select className="inp" value={v.timezone} onChange={(e) => set('timezone', e.target.value)}>{timeZones(v.timezone).map((z) => <option key={z}>{z}</option>)}</select></Field>
           <Field label="Description" className="w-full" error={fields.description}><textarea className="inp" value={v.description} onChange={(e) => set('description', e.target.value)} /></Field>
@@ -404,7 +421,7 @@ export function PlatformNewProject() {
 }
 
 /* The fields of the new-project page that show their own errors (the summary does not repeat them). */
-const NEW_PROJECT_FIELDS = ['name', 'code', 'slug', 'timezone', 'description', 'status', 'planId', 'maxForms', 'maxSubmissions', 'maxUsers', 'maxStorageMb', 'expiresLocal', 'admin.name', 'admin.email', 'admin.password'];
+const NEW_PROJECT_FIELDS = ['name', 'slug', 'timezone', 'description', 'status', 'planId', 'maxForms', 'maxSubmissions', 'maxUsers', 'maxStorageMb', 'expiresLocal', 'admin.name', 'admin.email', 'admin.password'];
 
 interface ProjectDetail extends ProjectRow {
   description: string | null;
@@ -458,6 +475,7 @@ export function PlatformProject() {
         <div className="card">
           <h2 className="mb">Details</h2>
           <dl className="kv">
+            <dt>Project code</dt><dd className="mono">{p.code}</dd>
             <dt>Description</dt><dd>{p.description ?? '—'}</dd>
             <dt>Time zone</dt><dd>{p.timezone}</dd>
             <dt>Plan</dt><dd>{p.subscription.plan?.name ?? 'No plan'}</dd>

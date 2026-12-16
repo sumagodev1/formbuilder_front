@@ -386,6 +386,18 @@
   color: #fff;
   box-shadow: 0 0 0 5px var(--pub-ring);
 }
+/* passed, but an answer in it is missing or wrong now */
+.pub-steps-numbered .steps button.attention {
+  color: var(--red);
+}
+.pub-steps-numbered .steps button.attention .n {
+  background: color-mix(in srgb, var(--red) 9%, var(--surface));
+  border-color: var(--red);
+  color: var(--red);
+}
+.pub-steps-numbered .steps button:not(:disabled):not(.current):hover .n {
+  border-color: var(--button);
+}
 /* chips (the compact variant) */
 .pub-steps-chips .steps {
   margin: 18px 0 20px;
@@ -435,8 +447,55 @@
 .pub-steps-bar .pub-side .steps {
   display: flex;
 }
+/* The split layout draws the steps in its side panel; on a narrow screen that panel is below the form, so the steps
+   show at the top of the form instead. */
+.pub .steps.steps-split {
+  display: none;
+}
+@media (max-width: 900px) {
+  .pub:not(.pub-steps-bar) .steps.steps-split {
+    display: flex;
+  }
+  .pub-layout-split .pub-side .steps {
+    display: none;
+  }
+}
+/* Phones: the numbered stepper keeps its circles and connectors; the step's name is the heading below it. */
+@media (max-width: 640px) {
+  .pub-steps-numbered .card .steps {
+    margin: 14px 0 18px;
+  }
+  .pub-steps-numbered .card .steps button {
+    flex: 1 0 40px;
+  }
+  .pub-steps-numbered .card .steps button .lbl {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .pub-steps-numbered .card .steps button .n {
+    width: 30px;
+    height: 30px;
+    font-size: 12px;
+  }
+  .pub-steps-numbered .card .steps button + button::before {
+    top: 14px;
+  }
+}
 
 /* ------------------------------------------------------------------------------------------------- fields */
+/* the page a step belongs to, above the step's heading */
+.pub-step-page {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--button);
+}
 .pub-page-head h2 {
   font-size: clamp(20px, 1.1rem + 0.6vw, 25px);
   font-weight: 800;

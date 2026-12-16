@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { api, ApiError, keys, onUnauthorized, saved } from '../api';
 import { Spinner } from '../components/ui';
-import { featureIncluded, featureOf, featureOfPermission } from '../engine';
+import { featureIncluded, featureOfPermission } from '../engine';
 
 /*
  * The staff session of /manage: one identity, the projects it may work in, and the active project's context (roles and
@@ -29,9 +29,30 @@ export interface ProjectContext {
   roles: { id: string; name: string; systemKey: string | null }[];
   permissions: string[];
   isProjectAdmin: boolean;
+  /* A Project Administrator limited by an admin role of the Super Admin: no making others Project Administrators. */
+  adminLimited?: boolean;
   assignedOnly: boolean;
   /* The project's subscription plan (null: none, every module). */
   plan: { id: string; name: string; features: Record<string, boolean> } | null;
+}
+
+/* The password was right and two-factor authentication follows: a code (verify), or setting it up first (setup). */
+export interface MfaStep {
+  mfa: 'verify' | 'setup';
+  ticket: string;
+  expiresAt: string;
+}
+/* A new session, as the sign-in steps answer it. */
+export interface SessionReply {
+  token: string;
+  user: StaffUser;
+  projects: ProjectRef[];
+  activeProjectId: string | null;
+}
+export interface SignedIn {
+  projects: ProjectRef[];
+  activeProjectId: string | null;
+  mustChangePassword: boolean;
 }
 
 interface StaffState {
@@ -41,7 +62,10 @@ interface StaffState {
   context: ProjectContext | null;
   /* Increases on every project switch: pages keyed by it start again with nothing cached. */
   generation: number;
-  login: (email: string, password: string) => Promise<{ projects: ProjectRef[]; activeProjectId: string | null; mustChangePassword: boolean }>;
+  /* Signed in, or the two-factor step that comes first. */
+  login: (email: string, password: string) => Promise<SignedIn | MfaStep>;
+  /* Takes a session the two-factor step answered with. */
+  adopt: (reply: SessionReply) => Promise<SignedIn>;
   selectProject: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
@@ -99,16 +123,20 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     return () => onUnauthorized(keys.staff, null);
   }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const r = await api<{ token: string; user: StaffUser; projects: ProjectRef[]; activeProjectId: string | null }>('/manage/auth/login', { method: 'POST', body: { email, password } });
-    saved.set(keys.staff, r.data.token);
-    setUser(r.data.user);
-    setProjects(r.data.projects);
+  const adopt = useCallback(async (r: SessionReply): Promise<SignedIn> => {
+    saved.set(keys.staff, r.token);
+    setUser(r.user);
+    setProjects(r.projects);
     setGeneration((g) => g + 1);
-    if (r.data.activeProjectId && !r.data.user.mustChangePassword) await loadContext();
+    if (r.activeProjectId && !r.user.mustChangePassword) await loadContext();
     else setContext(null);
-    return { projects: r.data.projects, activeProjectId: r.data.activeProjectId, mustChangePassword: r.data.user.mustChangePassword };
+    return { projects: r.projects, activeProjectId: r.activeProjectId, mustChangePassword: r.user.mustChangePassword };
   }, [loadContext]);
+
+  const login = useCallback(async (email: string, password: string): Promise<SignedIn | MfaStep> => {
+    const r = await api<SessionReply | MfaStep>('/manage/auth/login', { method: 'POST', body: { email, password } });
+    return 'mfa' in r.data ? r.data : adopt(r.data);
+  }, [adopt]);
 
   const selectProject = useCallback(async (id: string) => {
     const r = await api<{ token: string }>('/manage/auth/select-project', { method: 'POST', auth: keys.staff, body: { projectId: id } });
@@ -127,8 +155,8 @@ export function StaffProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<StaffState>(
-    () => ({ loading, user, projects, context, generation, login, selectProject, refresh, logout, can: (p) => !!context?.permissions.includes(p), inPlan: (f) => featureIncluded(context?.plan?.features, f) }),
-    [loading, user, projects, context, generation, login, selectProject, refresh, logout],
+    () => ({ loading, user, projects, context, generation, login, adopt, selectProject, refresh, logout, can: (p) => !!context?.permissions.includes(p), inPlan: (f) => featureIncluded(context?.plan?.features, f) }),
+    [loading, user, projects, context, generation, login, adopt, selectProject, refresh, logout],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -136,16 +164,17 @@ export function StaffProvider({ children }: { children: ReactNode }) {
 export const useStaff = () => useContext(Ctx)!;
 
 /* A page of the workspace: signed in, password not temporary, a project chosen; optionally a permission. */
-/* A page of a module the project's plan leaves out. */
-function NotInPlan({ feature }: { feature: string }) {
-  const s = useStaff();
+/*
+ * A page of a module the project's plan leaves out. Plans are not shown to the project: the member goes to the workspace
+ * home, which opens the first page they may see. Only when even the home has nothing to show is that said (no loop).
+ */
+function NotInPlan() {
+  const location = useLocation();
+  if (location.pathname.replace(/\/+$/, '') !== '/manage') return <Navigate to="/manage" replace />;
   return (
     <div className="card">
-      <h2>Not in your plan</h2>
-      <p className="muted mt">
-        The module "{featureOf(feature)?.label ?? feature}" is not included in your plan ({s.context?.plan?.name}). Contact the platform administrator to upgrade.
-      </p>
-      {s.can('settings.view') ? <p className="mt"><Link to="/manage/subscription">See the subscription</Link></p> : null}
+      <h2>Not available</h2>
+      <p className="muted mt">There is nothing to show here yet. Ask a project administrator if you need access.</p>
     </div>
   );
 }
@@ -158,11 +187,11 @@ export function RequireStaff({ children, permission, feature }: { children: Reac
   if (s.user.mustChangePassword) return <Navigate to="/manage/change-password" replace />;
   if (!s.context) return <Navigate to="/manage/select-project" replace />;
   const needed = permission === undefined ? [] : Array.isArray(permission) ? permission : [permission];
-  if (feature && !s.inPlan(feature)) return <NotInPlan feature={feature} />;
+  if (feature && !s.inPlan(feature)) return <NotInPlan />;
   if (needed.length && !needed.some((p) => s.can(p))) {
     /* Taken away by the plan rather than by the member's roles. */
     const byPlan = needed.map((p) => featureOfPermission(p)).find((f) => f && !s.inPlan(f.key));
-    if (byPlan) return <NotInPlan feature={byPlan.key} />;
+    if (byPlan) return <NotInPlan />;
     return (
       <div className="card">
         <h2>No access</h2>

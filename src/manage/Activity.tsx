@@ -505,7 +505,7 @@ export function ActivityPage() {
 
   return (
     <>
-      <PageHead title="Activity log" sub="Who did what in this project, newest first. Read-only; passwords, codes and answers are never recorded." />
+      <PageHead title="Activity log" sub="Who did what in this project, newest first. Read-only; passwords, codes and answers are never recorded." actions={s.can('audit.sign_ins') ? <Link className="btn" to="/manage/security?tab=history">Sign-in history</Link> : null} />
       <div className="card mb row">
         <input className="inp" style={{ width: 340 }} type="search" placeholder="Search person, form, application no. or IP" value={search} onChange={(e) => f.update({ search: e.target.value })} aria-label="Search" />
         <select className="inp" style={{ width: 210 }} value={kind} onChange={(e) => f.update({ kind: e.target.value })} aria-label="Kind of activity">
