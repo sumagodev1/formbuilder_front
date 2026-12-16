@@ -1,15 +1,16 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api';
+import { DialogHost, Modal, SignOutButton, useConfirm } from '../src/components/ui';
 import { moved, shifted, useDragSort } from '../src/components/DragSort';
 import { FONT_FAMILY, loadFont } from '../src/components/fonts';
 import { Markdown } from '../src/components/Markdown';
 import { checkAnswers, type AnswerValue, type Answers, type FormSchema } from '../src/engine';
 import { FormRenderer } from '../src/forms/FormRenderer';
-import { copySections } from '../src/manage/Builder';
+import { copySections, looksLikeIdentifier } from '../src/manage/Builder';
 import { checkSite, defaultSite, newSection, videoOf } from '../src/engine';
 import { Site } from '../src/website/Site';
 import { lookClass, lookOf, lookStyle } from '../src/public/look';
@@ -17,6 +18,10 @@ import { cleanReminderDays, featureOf, PLAN_FEATURES, PLAN_STATUSES, planStatusL
 import { ActiveSwitch } from '../src/super-admin/Plans';
 import { durationText, FeatureList, limitText, UsageMeter } from '../src/components/plan-ui';
 import { navVisible, SECTIONS } from '../src/manage/Layout';
+import { CARD_INFO, cardLink } from '../src/manage/Dashboard';
+import { filterChips } from '../src/manage/Applications';
+import { bucketLink, PROGRESS_BUCKETS } from '../src/manage/Insights';
+import { platformCards, PROJECT_GROUPS } from '../src/super-admin/SuperAdmin';
 
 const schema: FormSchema = {
   schemaVersion: 1,
@@ -455,5 +460,181 @@ describe('subscription plans', () => {
     expect(sw.getAttribute('aria-checked')).toBe('false');
     expect(sw.textContent).toBe('Inactive');
     expect(PLAN_STATUSES.map((s) => planStatusLabel(s.value))).toEqual(['Active', 'Inactive', 'Cancelled']);
+  });
+});
+
+describe('confirmation dialogs', () => {
+  it('signs out only after the confirmation, and not at all when the person stays', async () => {
+    const signOut = vi.fn();
+    render(<SignOutButton onSignOut={signOut}>You will need to sign in again.</SignOutButton>);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    let dialog = screen.getByRole('dialog', { name: 'Sign out' });
+    expect(within(dialog).getByText('You will need to sign in again.')).toBeInTheDocument();
+    expect(signOut).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stay signed in' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(signOut).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    dialog = screen.getByRole('dialog', { name: 'Sign out' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(signOut).toHaveBeenCalledOnce();
+  });
+
+  it('runs the action only when confirmed, and keeps the dialog open with the error when it fails', async () => {
+    const run = vi.fn(async () => {
+      throw new Error('The list is in use');
+    });
+    function Harness() {
+      const [ask, dialog] = useConfirm();
+      return (
+        <>
+          <button onClick={() => ask({ title: 'Deactivate list', confirmLabel: 'Deactivate', danger: true, body: 'Fields stop offering its items.', run })}>Deactivate</button>
+          {dialog}
+        </>
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }));
+    const dialog = screen.getByRole('dialog', { name: 'Deactivate list' });
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Deactivate' }));
+    expect(await within(dialog).findByText('The list is in use')).toBeInTheDocument();
+    expect(run).toHaveBeenCalledOnce();
+    expect(screen.getByRole('dialog', { name: 'Deactivate list' })).toBeInTheDocument();
+  });
+
+  it('draws dialogs inside the host a public form provides, so they take its branding', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    render(
+      <DialogHost.Provider value={host}>
+        <Modal title="Submit your application" onClose={() => undefined}>
+          Body
+        </Modal>
+      </DialogHost.Provider>,
+    );
+    expect(within(host).getByRole('dialog', { name: 'Submit your application' })).toBeInTheDocument();
+    host.remove();
+  });
+
+  it('asks before removing an entry of a repeating group that has answers, but not an empty one', async () => {
+    const jobs: FormSchema = {
+      schemaVersion: 1,
+      pages: [{ id: 'p', title: 'Work', sections: [{ id: 's', fields: [{ id: 'r', key: 'jobs', type: 'repeater', label: 'Job', repeater: { fields: [{ id: 'c', key: 'employer', type: 'text', label: 'Employer' }] } }] }] }],
+    };
+    function Harness() {
+      const [answers, setAnswers] = useState<Answers>({ jobs: [{ employer: 'Acme' }, { employer: '' }] });
+      return <FormRenderer schema={jobs} masters={{}} answers={answers} errors={{}} today="2026-11-28" pageId="p" onChange={(k: string, v: AnswerValue) => setAnswers((a) => ({ ...a, [k]: v }))} />;
+    }
+    render(<Harness />);
+    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(2);
+
+    /* The empty second entry goes at once. */
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
+
+    /* The first has an answer: confirmed first, and kept when the person cancels. */
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    let dialog = screen.getByRole('dialog', { name: 'Remove Job 1' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByDisplayValue('Acme')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    dialog = screen.getByRole('dialog', { name: 'Remove Job 1' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByDisplayValue('Acme')).toBeNull();
+  });
+});
+
+describe('dashboard cards lead to what they count', () => {
+  const everything = () => true;
+  const query = (link: string) => new URLSearchParams(link.split('?')[1]);
+
+  it('project dashboard: stage cards open those applications, the target cards the form settings', () => {
+    expect(cardLink('in_progress', 'F1', everything)).toBe('/manage/applications?form=F1&stage=IN_PROGRESS');
+    expect(cardLink('submitted', 'F1', everything)).toBe('/manage/applications?form=F1&stage=SUBMITTED');
+    expect(cardLink('applications', 'F1', everything)).toBe('/manage/applications?form=F1');
+    for (const k of ['target', 'remaining', 'achievement']) expect(cardLink(k, 'F1', everything)).toBe('/manage/forms/F1/settings');
+    /* People, not applications: there is no list of them to open. */
+    expect(cardLink('registered', 'F1', everything)).toBeNull();
+    /* A member who may not open the page gets a plain card. */
+    expect(cardLink('submitted', 'F1', (p) => p !== 'applications.view')).toBeNull();
+    expect(cardLink('target', 'F1', (p) => p !== 'forms.view')).toBeNull();
+    /* Every card the dashboard offers is known. */
+    expect(Object.keys(CARD_INFO).filter((k) => cardLink(k, 'F1', everything) === null)).toEqual(['registered']);
+  });
+
+  it('form progress: each card opens the drafts it counted', () => {
+    const half = query(bucketLink('F1', 'p50_99'));
+    expect(half.get('form')).toBe('F1');
+    expect(half.get('stage')).toBe('DRAFT');
+    expect(JSON.parse(half.get('filters')!)).toEqual([{ key: '@progress', op: 'gte', value: 50 }, { key: '@progress', op: 'lte', value: 99 }]);
+    const now = Date.parse('2026-12-15T12:00:00.000Z');
+    const idle = query(bucketLink('F1', 'inactive_48h', now));
+    expect(idle.get('stage')).toBe('DRAFT');
+    expect(JSON.parse(idle.get('filters')!)).toEqual([{ key: '@updated', op: 'lte', value: '2026-12-13T12:00:00.000Z' }]);
+    expect(PROGRESS_BUCKETS.map((b) => b.key)).toEqual(['p0', 'p1_49', 'p50_99', 'p100', 'inactive_48h']);
+  });
+
+  it('applications list: a filter with no control in the bar is shown, and can be removed', () => {
+    const labelOf = (k: string) => ({ '@progress': 'Progress', technology: 'Technology', city: 'City' })[k] ?? k;
+    const chart = { key: 'technology', op: 'eq', value: 'java' };
+    const from = { key: '@progress', op: 'gte', value: 1 };
+    const to = { key: '@progress', op: 'lte', value: 49 };
+    const shownByBar = { key: 'city', op: 'eq', value: 'Pune' };
+    const chips = filterChips([chart, from, to, shownByBar], [{ key: 'city', type: 'option' }], labelOf);
+    expect(chips.map((c) => c.text)).toEqual(['Technology: java', 'Progress: 1% – 49%']);
+    expect(chips[1]!.remove).toEqual([from, to]);
+    /* Same key, but the bar's control cannot show this operation (no answer picked on a chart). */
+    expect(filterChips([{ key: 'city', op: 'empty' }], [{ key: 'city', type: 'option' }], labelOf).map((c) => c.text)).toEqual(['City: not answered']);
+    expect(filterChips([{ key: '@progress', op: 'gte', value: 0 }, { key: '@progress', op: 'lte', value: 0 }], [], labelOf).map((c) => c.text)).toEqual(['Progress: 0%']);
+  });
+
+  it('platform dashboard: every card leads somewhere, a group of projects to that group', () => {
+    const totals = { projects: 9, active_projects: 5, inactive_projects: 4, published_forms: 7, submissions: 30, submissions_7d: 3, drafts: 8, staff_users: 12, plans: 2, expiring_30d: 1 };
+    const cards = platformCards(totals);
+    expect(cards).toHaveLength(10);
+    const to = Object.fromEntries(cards.map(([label, , link]) => [label, link]));
+    expect(to['Active projects']).toBe('/super-admin/projects?scope=active');
+    expect(to['Inactive / expired']).toBe('/super-admin/projects?scope=inactive');
+    expect(to['Plans expiring in 30 days']).toBe('/super-admin/projects?scope=expiring');
+    expect(to['Active plans']).toBe('/super-admin/plans?show=ACTIVE');
+    for (const [, , link] of cards) expect(link).toMatch(/^\/super-admin\/(projects|plans)/);
+    /* Each group a card opens is one the projects list knows. */
+    for (const [, , link] of cards) {
+      const scope = new URLSearchParams(link.split('?')[1] ?? '').get('scope');
+      if (scope) expect(PROJECT_GROUPS[scope]).toBeTruthy();
+    }
+  });
+});
+
+describe('phone and number fields', () => {
+  it('the builder warns when a Number field is really a phone, PIN or ID number', () => {
+    const n = (label: string, key = 'x') => looksLikeIdentifier({ type: 'number', label, key });
+    expect(n('Phone no')).toBe(true);
+    expect(n('Mobile number')).toBe(true);
+    expect(n('WhatsApp')).toBe(true);
+    expect(n('Aadhaar number')).toBe(true);
+    expect(n('PIN code')).toBe(true);
+    expect(n('Contact', 'contact_no')).toBe(true);
+    expect(n('Age')).toBe(false);
+    expect(n('Annual income')).toBe(false);
+    expect(n('Years of experience')).toBe(false);
+    expect(looksLikeIdentifier({ type: 'phone', label: 'Phone no', key: 'phone' })).toBe(false);
+  });
+
+  it('a phone box leaves room for spaces and dashes beyond the number of digits', () => {
+    const phone: FormSchema = { schemaVersion: 1, pages: [{ id: 'p', title: 'P', sections: [{ id: 's', fields: [{ id: 'a', key: 'mobile', type: 'phone', label: 'Mobile', validation: { minLength: 10, maxLength: 10 } }] }] }] };
+    render(<FormRenderer schema={phone} masters={{}} answers={{}} errors={{}} today="2026-12-15" pageId="p" onChange={() => undefined} />);
+    const box = screen.getByLabelText('Mobile') as HTMLInputElement;
+    expect(box.type).toBe('tel');
+    expect(box.maxLength).toBeGreaterThanOrEqual('+91 98765 43210'.length);
+    expect(checkAnswers(phone, { mobile: '98765 43210' }, { ctx: { today: '2026-12-15' }, scope: { kind: 'all' } }).errors).toEqual({});
+    expect(checkAnswers(phone, { mobile: '997787677999' }, { ctx: { today: '2026-12-15' }, scope: { kind: 'all' } }).errors.mobile).toBe('Mobile must have exactly 10 digits');
   });
 });

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ApiError } from '../api';
 import { DragGrip, moved, shifted, useDragSort } from '../components/DragSort';
 import { FONT_NAME } from '../components/fonts';
-import { Badge, ErrorBox, Field, Modal, Notice, PageHead, Spinner, fmtBytes, fmtDate, useToast } from '../components/ui';
+import { Badge, ErrorBox, Field, Modal, Notice, PageHead, Spinner, fmtBytes, fmtDate, useConfirm, useToast } from '../components/ui';
 import {
   ANNOUNCEMENT_LEVEL,
   BACKGROUNDS,
@@ -137,6 +137,7 @@ export default function WebsitePage() {
   const [images, setImages] = useState<Img[]>([]);
   const history = useRef<{ past: SiteConfig[]; future: SiteConfig[]; at: number }>({ past: [], future: [], at: 0 });
   const [, bump] = useState(0);
+  const [ask, askDialog] = useConfirm();
 
   const load = useCallback(async () => {
     setError(null);
@@ -254,42 +255,73 @@ export default function WebsitePage() {
       setBusy(false);
     }
   };
-  const setEnabled = async (enabled: boolean) => {
+  /* Publishing makes the draft public: confirmed first. Errors (and the settings that need attention) show on the page. */
+  const confirmPublish = () => {
     if (!data) return;
-    setError(null);
-    try {
-      const r = await sapi<{ enabled: boolean }>('/manage/website/settings', { method: 'PATCH', body: { enabled } });
-      setData({ ...data, enabled: r.data.enabled });
-      toast(r.message);
-    } catch (e) {
-      setError(e);
-    }
+    const path = `/${data.project.slug}`;
+    ask({
+      title: 'Publish the website',
+      confirmLabel: 'Publish',
+      body: (
+        <>
+          <p>{data.enabled ? `Visitors of ${path} see this version at once.` : `This version becomes the published website. Visitors see it at ${path} once “Show this website first” is on.`}</p>
+          <p className="small muted mt">{dirty || !data.saved ? 'Your unsaved changes are saved first. ' : ''}Earlier publications stay under Page → Published versions.</p>
+        </>
+      ),
+      run: publish,
+    });
   };
-  const restore = async (v: Version) => {
-    if (!data || !window.confirm(`Copy version ${v.version_no} (published ${fmtDate(v.published_at)}) into the draft? Your current draft is replaced; publish to make it live.`)) return;
-    try {
-      const r = (await sapi<{ draft: SiteConfig; revision: number }>(`/manage/website/versions/${v.id}/restore`, { method: 'POST', body: { revision: data.revision } })).data;
-      setSite(r.draft);
-      setSavedJson(JSON.stringify(r.draft));
-      setData({ ...data, revision: r.revision, saved: true, changed: true });
-      setSelected(null);
-      toast(`Version ${v.version_no} is in the draft`);
-    } catch (e) {
-      setError(e);
-    }
+  /* The switch shows the saved setting until the change is confirmed; a refusal (nothing published yet) stays in the dialog. */
+  const setEnabled = (enabled: boolean) => {
+    if (!data) return;
+    const path = `/${data.project.slug}`;
+    ask({
+      title: enabled ? 'Show the website first' : 'Open the form directly',
+      confirmLabel: enabled ? 'Show the website' : 'Open the form directly',
+      body: enabled
+        ? `Visitors of ${path} see the published website, whose buttons lead to your forms.`
+        : `${path} opens the default form directly. The website stays published, and you can switch it back on at any time.`,
+      run: async () => {
+        setError(null);
+        const r = await sapi<{ enabled: boolean }>('/manage/website/settings', { method: 'PATCH', body: { enabled } });
+        setData((d) => (d ? { ...d, enabled: r.data.enabled } : d));
+        toast(r.message);
+      },
+    });
   };
-  const reset = async (template: 'programme' | 'blank') => {
-    if (!data || !window.confirm(template === 'blank' ? 'Start again with only a hero section? Your draft is replaced (the published website stays).' : 'Replace your draft with the complete programme template? The published website stays until you publish again.')) return;
-    try {
-      const r = (await sapi<{ draft: SiteConfig; revision: number }>('/manage/website/reset', { method: 'POST', body: { template, revision: data.revision } })).data;
-      setSite(r.draft);
-      setSavedJson(JSON.stringify(r.draft));
-      setData({ ...data, revision: r.revision, saved: true, changed: true });
-      setSelected(null);
-      toast('Draft replaced');
-    } catch (e) {
-      setError(e);
-    }
+  const restore = (v: Version) => {
+    if (!data) return;
+    ask({
+      title: `Restore version ${v.version_no}`,
+      confirmLabel: 'Replace the draft',
+      danger: true,
+      body: `Your draft${dirty ? ', with its unsaved changes,' : ''} is replaced by version ${v.version_no} (published ${fmtDate(v.published_at)}). The published website stays as it is until you publish.`,
+      run: async () => {
+        const r = (await sapi<{ draft: SiteConfig; revision: number }>(`/manage/website/versions/${v.id}/restore`, { method: 'POST', body: { revision: data.revision } })).data;
+        setSite(r.draft);
+        setSavedJson(JSON.stringify(r.draft));
+        setData((d) => (d ? { ...d, revision: r.revision, saved: true, changed: true } : d));
+        setSelected(null);
+        toast(`Version ${v.version_no} is in the draft`);
+      },
+    });
+  };
+  const reset = (template: 'programme' | 'blank') => {
+    if (!data) return;
+    ask({
+      title: template === 'blank' ? 'Start again' : 'Use the programme template',
+      confirmLabel: 'Replace the draft',
+      danger: true,
+      body: `Your draft${dirty ? ', with its unsaved changes,' : ''} is replaced by ${template === 'blank' ? 'a page with only a hero section' : 'the complete programme template'}. The published website stays as it is until you publish again.`,
+      run: async () => {
+        const r = (await sapi<{ draft: SiteConfig; revision: number }>('/manage/website/reset', { method: 'POST', body: { template, revision: data.revision } })).data;
+        setSite(r.draft);
+        setSavedJson(JSON.stringify(r.draft));
+        setData((d) => (d ? { ...d, revision: r.revision, saved: true, changed: true } : d));
+        setSelected(null);
+        toast('Draft replaced');
+      },
+    });
   };
 
   useEffect(() => {
@@ -364,7 +396,7 @@ export default function WebsitePage() {
               <button className="btn" onClick={() => void save()} disabled={busy || !dirty}>
                 {dirty ? 'Save draft' : 'Saved'}
               </button>
-              <button className="btn primary" onClick={() => void publish()} disabled={busy || (!dirty && data.published && !data.changed)}>
+              <button className="btn primary" onClick={confirmPublish} disabled={busy || (!dirty && data.published && !data.changed)}>
                 Publish
               </button>
             </>
@@ -374,7 +406,7 @@ export default function WebsitePage() {
       <div className="card wb-status">
         <div className="row wrap" style={{ gap: 16, alignItems: 'center' }}>
           <label className="wb-switch">
-            <input type="checkbox" checked={data.enabled} disabled={!canEdit} onChange={(e) => void setEnabled(e.target.checked)} />
+            <input type="checkbox" checked={data.enabled} disabled={!canEdit} onChange={(e) => setEnabled(e.target.checked)} />
             <span className="wb-switch-ui" aria-hidden="true" />
             <span>
               <strong>Show this website first</strong>
@@ -438,11 +470,18 @@ export default function WebsitePage() {
                     update((d) => void d.sections.splice(index + 1, 0, { ...copy, id: fresh.id, anchor: fresh.anchor, nav: { ...copy.nav, show: false } }));
                     setSelected(fresh.id);
                   }}
-                  onDelete={() => {
-                    if (!window.confirm(`Delete the section "${SECTION_SPECS[section.type].label}"?`)) return;
-                    update((d) => void d.sections.splice(index, 1));
-                    setSelected(null);
-                  }}
+                  onDelete={() =>
+                    ask({
+                      title: 'Delete section',
+                      confirmLabel: 'Delete',
+                      danger: true,
+                      body: `The section “${SECTION_SPECS[section.type].label}” and its content are removed from the draft. Undo brings it back.`,
+                      run: () => {
+                        update((d) => void d.sections.splice(index, 1));
+                        setSelected(null);
+                      },
+                    })
+                  }
                 />
               ) : (
                 <SectionList site={site} update={update} onEdit={setSelected} onAdd={() => setAdding(true)} />
@@ -486,6 +525,7 @@ export default function WebsitePage() {
           }}
         />
       ) : null}
+      {askDialog}
     </EditorCtx.Provider>
   );
 }

@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { PlatformActivity, PlatformAdmins, PlatformDashboard, PlatformLayout, PlatformLogin, PlatformNewProject, PlatformProject, PlatformProjects, PlatformProvider, PlatformSecurity, PlatformSettingsPage } from './SuperAdmin';
+import { PlatformAdmins, PlatformDashboard, PlatformLayout, PlatformLogin, PlatformNewProject, PlatformProject, PlatformProjects, PlatformProvider, PlatformSecurity, PlatformSettingsPage } from './SuperAdmin';
+import { PlatformActivity } from './Activity';
 import { PlatformPlanEdit, PlatformPlans } from './Plans';
 
 /* The Platform Super Admin console (/super-admin/…), loaded only when it is opened. */

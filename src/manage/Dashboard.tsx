@@ -1,8 +1,8 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { BarChart, DailyBars } from '../components/Charts';
 import { Empty, ErrorBox, LifecycleBadge, PageHead, Spinner, useAsync } from '../components/ui';
 import { Card } from './Layout';
-import { FormPicker, sapi, useFormParam, useForms } from './common';
+import { applicationsLink, FormPicker, sapi, useFormParam, useForms } from './common';
 import { useStaff } from './session';
 
 /* The project dashboard: real counts of one form (candidates and applications counted separately), target and charts. */
@@ -34,6 +34,21 @@ export const CARD_INFO: Record<string, { label: string; stage?: string; help: st
   remaining: { label: 'Remaining to target', help: 'Target minus submissions' },
   achievement: { label: 'Target achieved', help: 'Submissions as a share of the target' },
 };
+
+/* The target cards show the form's target, which is set in its settings. */
+const TARGET_CARDS = new Set(['target', 'remaining', 'achievement']);
+
+/*
+ * Where a card leads, or null when the member may not open it there: the applications it counted, or the form setting it
+ * shows. "Registered candidates" counts people, not applications, and no list of people exists to open.
+ */
+export function cardLink(key: string, formId: string, can: (permission: string) => boolean): string | null {
+  const info = CARD_INFO[key];
+  if (!info) return null;
+  if (info.stage || key === 'applications') return can('applications.view') ? applicationsLink(formId, { stage: info.stage }) : null;
+  if (TARGET_CARDS.has(key)) return can('forms.view') ? `/manage/forms/${formId}/settings` : null;
+  return null;
+}
 
 export function cardValue(key: string, c: DashboardData['counts']): string {
   switch (key) {
@@ -93,7 +108,7 @@ export default function DashboardPage() {
           <div className="stats">
             {d.cards.map((k) => {
               const info = CARD_INFO[k]!;
-              const clickable = info.stage && s.can('applications.view');
+              const to = cardLink(k, d.form.id, s.can);
               const body = (
                 <>
                   <div className="label">{info.label}</div>
@@ -101,10 +116,10 @@ export default function DashboardPage() {
                   <div className="small muted">{k === 'registered' && d.counts.registeredWithoutApplication ? `${d.counts.registeredWithoutApplication} without an application` : info.help}</div>
                 </>
               );
-              return clickable ? (
-                <button key={k} className="stat" onClick={() => navigate(`/manage/applications?form=${formId}&stage=${info.stage}`)}>
+              return to ? (
+                <Link key={k} className="stat" to={to}>
                   {body}
-                </button>
+                </Link>
               ) : (
                 <div key={k} className="stat">
                   {body}
@@ -131,7 +146,7 @@ export default function DashboardPage() {
               <Card key={c.key} title={c.title}>
                 <BarChart
                   data={c.data}
-                  onPick={s.can('applications.view') ? (x) => navigate(`/manage/applications?form=${formId}&filters=${encodeURIComponent(JSON.stringify([{ key: c.key, op: x.value === null ? 'empty' : 'eq', ...(x.value === null ? {} : { value: x.value }) }]))}`) : undefined}
+                  onPick={s.can('applications.view') ? (x) => navigate(applicationsLink(d.form.id, { filters: [{ key: c.key, op: x.value === null ? 'empty' : 'eq', ...(x.value === null ? {} : { value: x.value }) }] })) : undefined}
                 />
               </Card>
             ))}

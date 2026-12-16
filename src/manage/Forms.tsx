@@ -2,7 +2,7 @@ import QRCode from 'qrcode';
 import { APPEARANCE_KEYS, AppearanceEditor } from './Appearance';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, LifecycleBadge, Modal, Notice, PageHead, Spinner, fmtDate, useAsync, useToast, timeZones } from '../components/ui';
+import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, LifecycleBadge, Modal, Notice, PageHead, Spinner, fmtDate, useAsync, useConfirm, useToast, timeZones } from '../components/ui';
 import type { FormSchema } from '../engine';
 import { Builder } from './Builder';
 import { Card } from './Layout';
@@ -352,7 +352,7 @@ function SettingsTab({ form, onSaved }: { form: FormDetail; onSaved: (f: FormDet
           <div className="grid3">
             <Field label="Headline"><input className="inp" value={v.branding.headline} onChange={(e) => set('branding', { ...v.branding, headline: e.target.value })} /></Field>
             <Field label="Sub-headline"><input className="inp" value={v.branding.subheadline} onChange={(e) => set('branding', { ...v.branding, subheadline: e.target.value })} /></Field>
-            <Field label="Primary colour"><input className="inp" type="color" value={v.branding.primaryColor || '#b5551c'} onChange={(e) => set('branding', { ...v.branding, primaryColor: e.target.value })} /></Field>
+            <Field label="Primary colour"><input className="inp" type="color" value={v.branding.primaryColor || '#4f46e5'} onChange={(e) => set('branding', { ...v.branding, primaryColor: e.target.value })} /></Field>
           </div>
           <h3 className="mt mb">Appearance</h3>
           <p className="small muted mb">Leave a setting on "Project default" to use the project's form branding.</p>
@@ -372,6 +372,7 @@ function ShareTab({ form, onChanged }: { form: FormDetail; onChanged: (f: FormDe
   const [qr, setQr] = useState('');
   const [slug, setSlug] = useState(form.slug);
   const [error, setError] = useState<unknown>(null);
+  const [ask, askDialog] = useConfirm();
   useEffect(() => {
     void QRCode.toDataURL(form.public_url, { margin: 1, width: 240 }).then(setQr);
   }, [form.public_url]);
@@ -382,7 +383,22 @@ function ShareTab({ form, onChanged }: { form: FormDetail; onChanged: (f: FormDe
           <div className="row"><code className="mono grow">{form.public_url}</code><CopyButton text={form.public_url} /></div>
           {form.is_default ? <p className="small muted">This is the project's default form: it is also at {form.form_url}.</p> : null}
           {s.can('settings.edit') && !form.is_default ? (
-            <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={async () => { await sapi(`/manage/forms/${form.id}/default`, { method: 'POST' }); toast('This form is now the default form of the project'); onChanged({ ...form, is_default: true }); }}>
+            <button
+              className="btn sm"
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() =>
+                ask({
+                  title: 'Change the default form',
+                  confirmLabel: 'Make it the default',
+                  body: `The project's own address /${s.context?.project.slug ?? ''} will open “${form.name}” instead of the current default form. When the project website is switched on, visitors see the website there first.`,
+                  run: async () => {
+                    await sapi(`/manage/forms/${form.id}/default`, { method: 'POST' });
+                    toast('This form is now the default form of the project');
+                    onChanged({ ...form, is_default: true });
+                  },
+                })
+              }
+            >
               Make it the project's default form
             </button>
           ) : null}
@@ -408,6 +424,7 @@ function ShareTab({ form, onChanged }: { form: FormDetail; onChanged: (f: FormDe
           </div>
         ) : <Spinner />}
       </Card>
+      {askDialog}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, assetUrl, keys, openLink, saved } from '../api';
 import { Markdown } from '../components/Markdown';
-import { ErrorBox, Field, Notice, PasswordInput, Spinner, fmtDate } from '../components/ui';
+import { DialogHost, ErrorBox, Field, Notice, PasswordInput, SignOutButton, Spinner, fmtDate, useConfirm } from '../components/ui';
 import { applicability, checkAnswers, progressOf, type AnswerValue, type Answers, type FormSchema, type MasterData } from '../engine';
 import { FormRenderer, type Doc } from '../forms/FormRenderer';
 import { Icon } from '../website/Icon';
@@ -123,6 +123,8 @@ function Shell({ page, children }: { page: PublicForm; children: ReactNode }) {
   const b = page.branding;
   const look = lookOf(b);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  /* Dialogs are drawn here, inside the branded wrapper, so they use the project's colours, buttons and font. */
+  const [dialogs, setDialogs] = useState<HTMLElement | null>(null);
   const logo = assetUrl(b.logoAssetId);
   const contact = page.project.contact;
   const open = page.availability.state === 'OPEN';
@@ -230,7 +232,9 @@ function Shell({ page, children }: { page: PublicForm; children: ReactNode }) {
           </aside>
         ) : null}
         <SideSlot.Provider value={look.layout === 'split' ? slot : null}>
-          <div className="pub-content">{children}</div>
+          <DialogHost.Provider value={dialogs}>
+            <div className="pub-content">{children}</div>
+          </DialogHost.Provider>
         </SideSlot.Provider>
       </main>
       <footer className="pub-footer">
@@ -246,6 +250,7 @@ function Shell({ page, children }: { page: PublicForm; children: ReactNode }) {
           © {new Date().getFullYear()} {page.project.name}
         </p>
       </footer>
+      <div ref={setDialogs} />
     </div>
   );
 }
@@ -437,9 +442,9 @@ function Flow({ page, reload }: { page: PublicForm; reload: () => Promise<void> 
             Start application <Icon name="arrow" />
           </button>
           {!anonymous ? (
-            <button className="btn ghost" onClick={signOut}>
-              Sign out
-            </button>
+            <SignOutButton className="btn ghost" onSignOut={signOut}>
+              You will need to sign in again to start or continue your application.
+            </SignOutButton>
           ) : null}
         </div>
         {anonymous ? <p className="small muted mt">Your progress is saved in this browser as you type. You can ask for a link by e-mail to continue elsewhere.</p> : null}
@@ -601,6 +606,7 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [agreed, setAgreed] = useState(false);
+  const [ask, askDialog] = useConfirm();
   const writable = view.application.writable && view.application.status === 'DRAFT';
 
   /* The save queue: one request at a time; what changed meanwhile is sent next. */
@@ -609,6 +615,9 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
   const local = useRef<Answers>(view.application.answers);
   const inFlight = useRef<Promise<void> | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  /* Answers the server refused (not valid): they are not stored, so they would be lost when the page is left. */
+  const rejected = useRef(new Set<string>());
+  const [unsaved, setUnsaved] = useState(0);
   const submitKey = useRef(`${view.application.id}-${Math.random().toString(36).slice(2)}`);
 
   const app = useMemo(() => applicability(schema, answers, { today, masters }), [schema, answers, today, masters]);
@@ -650,6 +659,9 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
           for (const k of sending) delete next[k];
           return { ...next, ...r.data.errors };
         });
+        for (const k of sending) rejected.current.delete(k);
+        for (const k of Object.keys(r.data.errors)) rejected.current.add(k);
+        setUnsaved(rejected.current.size);
         setSaveState('saved');
         setSavedAt(new Date());
       } catch (e) {
@@ -680,7 +692,7 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
   /* Leaving with unsaved changes: the browser asks. */
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (dirty.current.size || inFlight.current) e.preventDefault();
+      if (dirty.current.size || inFlight.current || rejected.current.size) e.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
@@ -759,6 +771,19 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
     setError(null);
     try {
       await flush();
+      /*
+       * Everything the candidate sees is checked first. An answer the server refused is not stored: without this, the
+       * application would be submitted without it.
+       */
+      const check = checkAnswers(schema, {}, { ctx: { today, masters }, stored: local.current, scope: { kind: 'all' } });
+      if (Object.keys(check.errors).length) {
+        setErrors(check.errors);
+        const key = Object.keys(check.errors).find((k) => k !== '_eligibility');
+        const at = key ? schema.pages.find((p) => p.sections.some((s) => s.fields.some((f) => f.key === key))) : undefined;
+        if (at) goTo(at.id);
+        focusFirstError();
+        return;
+      }
       const r = await api<{ number: string; submittedAt: string; message: string | null }>(`${base}/application/submit`, {
         method: 'POST',
         auth,
@@ -871,7 +896,7 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
   const terms = page.form.messages.terms || page.branding.terms;
   const privacy = page.form.messages.privacy || page.branding.privacy;
   const stepLabel = reviewing ? 'Final step · Review' : `Step ${index + 1} of ${visiblePages.length}${look.stepStyle === 'bar' ? ` · ${visiblePages[index]?.title ?? ''}` : ''}`;
-  const saveText = !writable ? 'Read only' : saveState === 'saving' ? 'Saving…' : saveState === 'offline' ? 'Offline — will retry' : saveState === 'error' ? 'Not saved' : savedAt ? `Saved ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Saved automatically';
+  const saveText = !writable ? 'Read only' : saveState === 'saving' ? 'Saving…' : saveState === 'offline' ? 'Offline — will retry' : saveState === 'error' ? 'Not saved' : unsaved ? 'Not saved: fix the highlighted answer' : savedAt ? `Saved ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Saved automatically';
   return (
     <>
       {side
@@ -888,13 +913,22 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
         <div className="pub-form-top">
           <span className="pub-step-label">{stepLabel}</span>
           <span className="row" style={{ gap: 8 }}>
-            <span className={`save-pill ${saveState === 'saving' ? 'saving' : saveState === 'error' || saveState === 'offline' ? 'problem' : ''}`} aria-live="polite">
+            <span className={`save-pill ${saveState === 'saving' ? 'saving' : saveState === 'error' || saveState === 'offline' || unsaved ? 'problem' : ''}`} aria-live="polite">
               {saveText}
             </span>
             {onSignOut ? (
-              <button className="btn sm ghost no-print" onClick={onSignOut}>
-                Sign out
-              </button>
+              <SignOutButton
+                className="btn sm ghost no-print"
+                onSignOut={async () => {
+                  /* What is typed but not sent yet goes first, so "saved" below stays true. */
+                  if (writable) await flush();
+                  await onSignOut();
+                }}
+              >
+                {writable && (saveState === 'error' || saveState === 'offline' || unsaved)
+                  ? 'Some of your latest answers are not saved yet: they will be lost if you sign out now.'
+                  : 'Your answers so far are saved. Sign in again to continue your application.'}
+              </SignOutButton>
             ) : null}
           </span>
         </div>
@@ -934,7 +968,19 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
               <button className="btn" onClick={() => goTo(visiblePages[visiblePages.length - 1]!.id)}>
                 ← Back
               </button>
-              <button className="btn primary big" disabled={!writable || busy || (!!terms && !agreed)} onClick={submit}>
+              <button
+                className="btn primary big"
+                disabled={!writable || busy || (!!terms && !agreed)}
+                onClick={() =>
+                  ask({
+                    title: 'Submit your application',
+                    confirmLabel: 'Submit application',
+                    cancelLabel: 'Keep reviewing',
+                    body: 'After you submit, your answers can no longer be changed. Check them once more if you are not sure.',
+                    run: submit,
+                  })
+                }
+              >
                 {busy ? 'Submitting…' : 'Submit application'}
               </button>
             </div>
@@ -961,6 +1007,7 @@ function Application({ page, base, auth, headers, view, setView, onSignOut }: { 
         )}
         <span hidden>{setView.length}</span>
       </div>
+      {askDialog}
     </>
   );
 }

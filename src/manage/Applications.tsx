@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, openLink, type PageMeta } from '../api';
-import { Badge, Confirm, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, Progress, Spinner, StageBadge, fmtDate, useAsync, useToast } from '../components/ui';
+import { Badge, Confirm, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, Progress, Spinner, StageBadge, fmtDate, useAsync, useConfirm, useToast } from '../components/ui';
 import type { AnswerValue, Answers, FilterType, FormSchema, MasterData } from '../engine';
 import { FormRenderer } from '../forms/FormRenderer';
-import { CARD_INFO, cardValue, type DashboardData } from './Dashboard';
+import { CARD_INFO, cardLink, cardValue, type DashboardData } from './Dashboard';
 import { FilterSettingsDialog, type FilterConf } from './FilterSettings';
 import { Card } from './Layout';
 import { FormPicker, sapi, useFormParam, useForms } from './common';
@@ -64,6 +64,7 @@ const STAGES = [
   ['', 'All'],
   ['NOT_STARTED', 'Not started'],
   ['IN_PROGRESS', 'In progress'],
+  ['DRAFT', 'Not submitted'],
   ['SUBMITTED', 'Submitted'],
 ] as const;
 
@@ -164,11 +165,19 @@ export default function ApplicationsPage({ trash = false }: { trash?: boolean })
         <div className="stats mb">
           {dash.data.cards.map((k) => {
             const info = CARD_INFO[k]!;
-            return info.stage ? (
-              <button key={k} className={`stat ${stage === info.stage ? 'active' : ''}`} onClick={() => setParam({ stage: stage === info.stage ? null : info.stage! })} aria-pressed={stage === info.stage}>
+            /* Here a stage card narrows this list (again: shows all); "Applications" shows all; the others lead away. */
+            const mine = info.stage ?? (k === 'applications' ? '' : null);
+            const to = mine === null ? cardLink(k, dash.data!.form.id, s.can) : null;
+            return mine !== null ? (
+              <button key={k} className={`stat ${stage === mine ? 'active' : ''}`} onClick={() => setParam({ stage: stage === mine ? null : mine })} aria-pressed={stage === mine}>
                 <div className="label">{info.label}</div>
                 <div className="value">{cardValue(k, dash.data!.counts)}</div>
               </button>
+            ) : to ? (
+              <Link key={k} className="stat" to={to}>
+                <div className="label">{info.label}</div>
+                <div className="value">{cardValue(k, dash.data!.counts)}</div>
+              </Link>
             ) : (
               <div key={k} className="stat">
                 <div className="label">{info.label}</div>
@@ -293,13 +302,57 @@ export default function ApplicationsPage({ trash = false }: { trash?: boolean })
   );
 }
 
+/* A filter value as people read it: a moment as a date and time, progress as a percentage. */
+const MOMENT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const shownValue = (key: string, v: Filter['value']): string => {
+  if (Array.isArray(v)) return v.map((x) => shownValue(key, x)).join(', ');
+  if (typeof v === 'string' && MOMENT_RE.test(v)) return fmtDate(v);
+  return key === '@progress' ? `${v ?? ''}%` : String(v ?? '');
+};
+
+/*
+ * The filters the filter bar has no control for (a dashboard chart or card sent them), in words, each with the filters
+ * its chip removes. A range (from / to of one key) is one chip.
+ */
+export function filterChips(value: Filter[], controls: { key: string; type: FilterType }[], labelOf: (key: string) => string): { text: string; remove: Filter[] }[] {
+  const extra = value.filter((f) => !controls.some((c) => c.key === f.key && FILTER_OPS[c.type].includes(f.op)));
+  const chips: { text: string; remove: Filter[] }[] = [];
+  const ranged = new Set<string>();
+  for (const f of extra) {
+    const label = labelOf(f.key);
+    const v = shownValue(f.key, f.value);
+    if (f.op === 'gte' || f.op === 'lte') {
+      if (ranged.has(f.key)) continue;
+      ranged.add(f.key);
+      const from = extra.find((x) => x.key === f.key && x.op === 'gte');
+      const to = extra.find((x) => x.key === f.key && x.op === 'lte');
+      const a = from ? shownValue(f.key, from.value) : null;
+      const b = to ? shownValue(f.key, to.value) : null;
+      const text = a !== null && b !== null ? (a === b ? `${label}: ${a}` : `${label}: ${a} – ${b}`) : a !== null ? `${label}: from ${a}` : `${label}: up to ${b}`;
+      chips.push({ text, remove: [from, to].filter((x): x is Filter => !!x) });
+      continue;
+    }
+    const text =
+      f.op === 'empty' ? `${label}: not answered`
+      : f.op === 'notEmpty' ? `${label}: answered`
+      : f.op === 'neq' ? `${label}: not ${v}`
+      : f.op === 'contains' ? `${label} contains “${v}”`
+      : f.op === 'between' && Array.isArray(f.value) ? `${label}: ${shownValue(f.key, f.value[0])} – ${shownValue(f.key, f.value[1])}`
+      : `${label}: ${v}`;
+    chips.push({ text, remove: [f] });
+  }
+  return chips;
+}
+
 /*
  * Filters of the configuration, each as its type says: a dropdown of the values received (one or several), a text box, a
- * number or date range, or answered / not answered. Options are counted in the member's own scope.
+ * number or date range, or answered / not answered. Options are counted in the member's own scope. Filters it has no
+ * control for are shown as chips, so a list opened from a dashboard says what it shows.
  */
 function Filters({ formId, config, fields, systemColumns, value, onChange }: { formId: string; config: DashConfig; fields: ListField[]; systemColumns: { key: string; label: string }[]; value: Filter[]; onChange: (f: Filter[]) => void }) {
   const usable = config.filters.filter((f) => f.key !== '@stage' && (f.key.startsWith('@') || fields.some((x) => x.key === f.key && ['view', 'edit'].includes(x.level))));
-  if (!usable.length) return null;
+  const chips = filterChips(value, usable, (key) => systemColumns.find((c) => c.key === key)?.label ?? fields.find((x) => x.key === key)?.label ?? key);
+  if (!usable.length && !chips.length) return null;
   const get = (key: string, op?: string) => value.find((f) => f.key === key && (!op || f.op === op));
   const put = (key: string, op: string, v: Filter['value'] | null) => {
     const rest = value.filter((f) => !(f.key === key && f.op === op));
@@ -340,6 +393,16 @@ function Filters({ formId, config, fields, systemColumns, value, onChange }: { f
         }
         return <TextFilter key={f.key} label={label} value={String(get(f.key, 'contains')?.value ?? '')} onChange={(v) => put(f.key, 'contains', v || null)} />;
       })}
+      {chips.length ? (
+        <div className="chips" aria-label="Other filters">
+          {chips.map((c) => (
+            <span key={c.text} className="badge indigo">
+              {c.text}
+              <button type="button" className="chip-x" aria-label={`Remove filter: ${c.text}`} onClick={() => onChange(value.filter((f) => !c.remove.includes(f)))}>×</button>
+            </span>
+          ))}
+        </div>
+      ) : null}
       {value.length ? <button className="btn sm ghost" onClick={() => onChange([])}>Clear filters</button> : null}
     </div>
   );
@@ -413,7 +476,7 @@ function TextFilter({ label, value, onChange }: { label: string; value: string; 
 }
 
 export function ExportDialog({ formId, fields, systemColumns, defaultColumns, criteria, onClose }: { formId: string; fields: ListField[]; systemColumns: { key: string; label: string }[]; defaultColumns: string[]; criteria: { stage?: string; search?: string; filters: Filter[] }; onClose: () => void }) {
-  const [format, setFormat] = useState<'CSV' | 'XLSX'>('XLSX');
+  const [format, setFormat] = useState<'XLSX' | 'PDF' | 'CSV'>('XLSX');
   const [job, setJob] = useState<{ id: string; status: string; url?: string | null; row_count?: number | null; error?: string | null } | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
@@ -435,10 +498,16 @@ export function ExportDialog({ formId, fields, systemColumns, defaultColumns, cr
       {!job ? (
         <div className="stack">
           <p className="small muted">The current filters and search apply. Only columns your roles may export are offered; masked fields are exported masked.</p>
-          <div className="row">
-            <label className="check"><input type="radio" checked={format === 'XLSX'} onChange={() => setFormat('XLSX')} /> Excel (.xlsx)</label>
-            <label className="check"><input type="radio" checked={format === 'CSV'} onChange={() => setFormat('CSV')} /> CSV</label>
+          <div className="row" role="radiogroup" aria-label="File format">
+            <label className="check"><input type="radio" name="export-format" checked={format === 'XLSX'} onChange={() => setFormat('XLSX')} /> Excel (.xlsx)</label>
+            <label className="check"><input type="radio" name="export-format" checked={format === 'PDF'} onChange={() => setFormat('PDF')} /> PDF (.pdf)</label>
+            <label className="check"><input type="radio" name="export-format" checked={format === 'CSV'} onChange={() => setFormat('CSV')} /> CSV</label>
           </div>
+          {format === 'PDF' ? (
+            <p className="small muted">
+              A PDF is for reading and printing, with the filters and the date on its first page. Up to 10 columns are laid out as a table{cols.length > 10 ? ` (you chose ${cols.length}: each application will be laid out as a block of answers)` : ''}; it holds up to 5,000 applications.
+            </p>
+          ) : null}
           <div className="grid3">
             {all.map((c) => (
               <label key={c.key} className="check small">
@@ -450,7 +519,7 @@ export function ExportDialog({ formId, fields, systemColumns, defaultColumns, cr
         </div>
       ) : job.status === 'DONE' ? (
         <Notice tone="ok">
-          {job.row_count} row(s) exported. <button className="link" onClick={() => void openLink(async () => (await sapi<{ url: string }>(`/manage/exports/${job.id}`)).data.url)}>Download</button> (the link is valid for a few minutes; the file for 24 hours).
+          {job.row_count} row(s) exported. <button className="link" onClick={() => void openLink(async () => (await sapi<{ url: string }>(`/manage/exports/${job.id}?download=true`)).data.url)}>Download</button> (the link is valid for a few minutes; the file for 24 hours).
         </Notice>
       ) : job.status === 'FAILED' ? (
         <Notice tone="error">The export failed: {job.error}</Notice>
@@ -484,6 +553,7 @@ export function ApplicationDetailPage() {
   const [editing, setEditing] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [confirm, setConfirm] = useState<'delete' | 'restore' | 'purge' | null>(null);
+  const [ask, askDialog] = useConfirm();
   if (d.error) return <ErrorBox error={d.error} />;
   if (!d.data) return <Spinner />;
   const { application: a, permissions: can } = d.data;
@@ -536,7 +606,32 @@ export function ApplicationDetailPage() {
               <dt>Review</dt>
               <dd>
                 {can.changeStatus ? (
-                  <select className="inp" aria-label="Review status" value={a.reviewStatus ?? ''} onChange={async (e) => { try { await sapi(`/manage/applications/${a.id}/status`, { method: 'POST', body: { reviewStatus: e.target.value || null } }); toast('Status changed'); d.reload(); } catch (err) { toast(err instanceof Error ? err.message : 'Failed', 'error'); } }}>
+                  <select
+                    className="inp"
+                    aria-label="Review status"
+                    value={a.reviewStatus ?? ''}
+                    onChange={(e) => {
+                      const next = e.target.value || null;
+                      /* The select shows the saved status until this is confirmed. */
+                      ask({
+                        title: 'Change the review status',
+                        confirmLabel: 'Change status',
+                        body: (
+                          <>
+                            <p>
+                              From <strong>{a.reviewStatus ?? 'New'}</strong> to <strong>{next ?? 'New'}</strong>.
+                            </p>
+                            {next ? <p className="small muted mt">If the “Application status change” notification is switched on, the applicant gets an e-mail about it.</p> : null}
+                          </>
+                        ),
+                        run: async () => {
+                          await sapi(`/manage/applications/${a.id}/status`, { method: 'POST', body: { reviewStatus: next } });
+                          toast('Status changed');
+                          d.reload();
+                        },
+                      });
+                    }}
+                  >
                     <option value="">New</option>
                     {d.data.statuses.map((x) => <option key={x}>{x}</option>)}
                   </select>
@@ -592,6 +687,7 @@ export function ApplicationDetailPage() {
           {confirm === 'purge' ? 'The application and its files are deleted for good. This cannot be undone.' : confirm === 'delete' ? 'It can be restored from the trash.' : 'The application comes back to the listing.'}
         </Confirm>
       ) : null}
+      {askDialog}
       <span hidden>{s.generation}</span>
     </>
   );

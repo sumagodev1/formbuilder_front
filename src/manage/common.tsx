@@ -1,10 +1,13 @@
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, keys, type Options } from '../api';
+import { api, downloadFile, keys, type Options } from '../api';
 import { useAsync } from '../components/ui';
 
 /* Calls of the workspace carry the staff token of the active project. */
 export const sapi = <T,>(path: string, opts: Omit<Options, 'auth'> = {}) => api<T>(path, { ...opts, auth: keys.staff });
+export const sdownload = (path: string, query?: Options['query']) => downloadFile(path, { query, auth: keys.staff });
+/* The names of the file formats of exports and reports. */
+export const FILE_FORMATS: Record<string, string> = { XLSX: 'Excel', PDF: 'PDF', CSV: 'CSV' };
 
 export interface FormSummary {
   id: string;
@@ -31,6 +34,21 @@ export interface FormSummary {
 
 export function useForms() {
   return useAsync(async () => (await sapi<FormSummary[]>('/manage/forms')).data, []);
+}
+
+/* A filter of the applications list, as its address carries it (?filters=[…]). */
+export interface ListFilter {
+  key: string;
+  op: string;
+  value?: string | number | (string | number)[];
+}
+
+/* The applications list of a form, narrowed as a dashboard card or chart counted them. */
+export function applicationsLink(formId: string, narrow: { stage?: string; filters?: ListFilter[] } = {}): string {
+  const q = new URLSearchParams({ form: formId });
+  if (narrow.stage) q.set('stage', narrow.stage);
+  if (narrow.filters?.length) q.set('filters', JSON.stringify(narrow.filters));
+  return `/manage/applications?${q.toString()}`;
 }
 
 /* The form a page is about, kept in the address (?form=…) so a refresh or a shared link shows the same. */

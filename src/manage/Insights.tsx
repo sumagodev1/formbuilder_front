@@ -1,14 +1,34 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { openLink } from '../api';
 import { BarChart } from '../components/Charts';
-import { Badge, Empty, ErrorBox, PageHead, Pager, Spinner, fmtDate, useAsync } from '../components/ui';
+import { Badge, Empty, ErrorBox, PageHead, Spinner, fmtDate, useAsync } from '../components/ui';
 import { Card } from './Layout';
-import { FormPicker, sapi, useFormParam, useForms } from './common';
+import { applicationsLink, FILE_FORMATS, FormPicker, sapi, sdownload, useFormParam, useForms, type ListFilter } from './common';
 import type { ListField } from './Applications';
+import { useStaff } from './session';
+
+/* The progress cards: drafts (not submitted) by how much is answered, and drafts left alone for 48 hours or more. */
+export const PROGRESS_BUCKETS: { key: string; label: string; progress?: [number, number] }[] = [
+  { key: 'p0', label: 'Nothing answered', progress: [0, 0] },
+  { key: 'p1_49', label: '1–49 %', progress: [1, 49] },
+  { key: 'p50_99', label: '50–99 %', progress: [50, 99] },
+  { key: 'p100', label: 'Complete, not submitted', progress: [100, 100] },
+  { key: 'inactive_48h', label: 'Inactive for 48 h+' },
+];
+
+/* The drafts a progress card counted, in the applications list (as the server counts them). */
+export function bucketLink(formId: string, key: string, now = Date.now()): string {
+  const b = PROGRESS_BUCKETS.find((x) => x.key === key);
+  const filters: ListFilter[] = b?.progress
+    ? [{ key: '@progress', op: 'gte', value: b.progress[0] }, { key: '@progress', op: 'lte', value: b.progress[1] }]
+    : [{ key: '@updated', op: 'lte', value: new Date(now - 48 * 3_600_000).toISOString() }];
+  return applicationsLink(formId, { stage: 'DRAFT', filters });
+}
 
 /* Form progress: incomplete applications by page, and the drafts to follow up. */
 export function ProgressPage() {
+  const s = useStaff();
   const forms = useForms();
   const navigate = useNavigate();
   const [formId, setFormId] = useFormParam(forms.data);
@@ -24,11 +44,10 @@ export function ProgressPage() {
       {!data.data ? <Spinner /> : (
         <div className="stack" style={{ gap: 16 }}>
           <div className="stats">
-            <div className="stat"><div className="label">Nothing answered</div><div className="value">{b?.p0 ?? 0}</div></div>
-            <div className="stat"><div className="label">1–49 %</div><div className="value">{b?.p1_49 ?? 0}</div></div>
-            <div className="stat"><div className="label">50–99 %</div><div className="value">{b?.p50_99 ?? 0}</div></div>
-            <div className="stat"><div className="label">Complete, not submitted</div><div className="value">{b?.p100 ?? 0}</div></div>
-            <div className="stat"><div className="label">Inactive for 48 h+</div><div className="value">{b?.inactive_48h ?? 0}</div></div>
+            {PROGRESS_BUCKETS.map((x) => {
+              const body = <><div className="label">{x.label}</div><div className="value">{b?.[x.key] ?? 0}</div></>;
+              return formId && s.can('applications.view') ? <Link key={x.key} className="stat" to={bucketLink(formId, x.key)}>{body}</Link> : <div key={x.key} className="stat">{body}</div>;
+            })}
           </div>
           <Card title="By page" flush>
             {!data.data.pages.length ? <div className="empty">No drafts.</div> : (
@@ -92,22 +111,26 @@ export function ReportsPage() {
   const [formId, setFormId] = useFormParam(forms.data);
   const [key, setKey] = useState('');
   const [stage, setStage] = useState('SUBMITTED');
+  const [downloading, setDownloading] = useState('');
+  const [downloadError, setDownloadError] = useState<unknown>(null);
   const fields = useAsync(async () => (formId ? (await sapi<{ fields: ListField[] }>('/manage/dashboard-config', { query: { formId } })).data.fields : []), [formId]);
   const groupable = (fields.data ?? []).filter((f) => ['view', 'edit'].includes(f.level) && f.listable && ['select', 'radio', 'checkboxes', 'multiselect', 'checkbox', 'rating', 'location', 'text', 'number', 'calculated'].includes(f.type));
   const chosen = key || groupable[0]?.key || '';
   const report = useAsync(async () => (formId && chosen ? (await sapi<{ field: { label: string }; data: { value: string | null; label: string; count: number }[]; total: number }>('/manage/reports/group', { query: { formId, key: chosen, stage: stage || undefined } })).data : null), [formId, chosen, stage]);
   if (forms.loading) return <Spinner />;
   if (!forms.data?.length) return <><PageHead title="Reports" /><div className="card"><Empty title="No forms yet" /></div></>;
-  const download = () => {
-    if (!report.data) return;
-    const esc = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""');
-    const csv = ['Value,Count', ...report.data.data.map((d) => `"${esc(d.label)}",${d.count}`)].join('\r\n');
-    const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `report-${chosen}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  /* The report as a file, made by the server (the same counts, with a title and a total in the PDF). */
+  const download = async (format: string) => {
+    if (!formId || !chosen) return;
+    setDownloading(format);
+    setDownloadError(null);
+    try {
+      await sdownload('/manage/reports/group/download', { formId, key: chosen, stage: stage || undefined, format });
+    } catch (e) {
+      setDownloadError(e);
+    } finally {
+      setDownloading('');
+    }
   };
   return (
     <>
@@ -125,54 +148,21 @@ export function ReportsPage() {
             <option value="">All</option>
           </select>
         </label>
-        <button className="btn" onClick={download} disabled={!report.data}>Download CSV</button>
+        <div className="row" role="group" aria-label="Download the report" style={{ gap: 6, marginLeft: 'auto' }}>
+          <span className="small muted">Download</span>
+          {['XLSX', 'PDF', 'CSV'].map((f) => (
+            <button key={f} className="btn sm" onClick={() => void download(f)} disabled={!report.data || !!downloading} aria-label={`Download the report as ${FILE_FORMATS[f]}`}>
+              {downloading === f ? 'Preparing…' : FILE_FORMATS[f]}
+            </button>
+          ))}
+        </div>
       </div>
+      <ErrorBox error={downloadError} />
       <ErrorBox error={report.error} />
       {!groupable.length ? <div className="card"><Empty title="No field can be grouped by">Fields marked “offered for dashboard” that you may view appear here.</Empty></div> : !report.data ? <Spinner /> : (
         <Card title={`${report.data.field.label} — ${report.data.total} answer(s)`}>
           <BarChart data={report.data.data} />
         </Card>
-      )}
-    </>
-  );
-}
-
-export function ActivityPage() {
-  const [page, setPage] = useState(1);
-  const [action, setAction] = useState('');
-  const [search, setSearch] = useState('');
-  const list = useAsync(async () => await sapi<{ id: number; actor_kind: string; actor_label: string | null; action: string; resource: string; resource_id: string | null; details: Record<string, unknown> | null; ip: string | null; created_at: string }[]>('/manage/audit', { query: { page, limit: 50, action: action || undefined, search: search || undefined } }), [page, action, search]);
-  return (
-    <>
-      <PageHead title="Activity log" sub="Who did what in this project. Read-only; passwords, tokens and answers are never recorded." />
-      <div className="card mb row">
-        <select className="inp" style={{ width: 220 }} value={action} onChange={(e) => { setAction(e.target.value); setPage(1); }} aria-label="Kind of action">
-          <option value="">Every action</option>
-          {['form.', 'application.', 'applications.export', 'member.', 'role.', 'master.', 'project.', 'notification.', 'staff.', 'candidate.', 'document.'].map((a) => <option key={a} value={a}>{a.replace(/\.$/, '')}</option>)}
-        </select>
-        <input className="inp" style={{ width: 240 }} type="search" placeholder="Search by person or action" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-      </div>
-      <ErrorBox error={list.error} />
-      {!list.data ? <Spinner /> : (
-        <div className="card flush">
-          <div className="table-wrap">
-            <table className="table">
-              <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Record</th><th>Details</th></tr></thead>
-              <tbody>
-                {list.data.data.map((l) => (
-                  <tr key={l.id}>
-                    <td className="small">{fmtDate(l.created_at)}</td>
-                    <td className="small">{l.actor_label ?? l.actor_kind.toLowerCase()}<div className="muted">{l.ip}</div></td>
-                    <td><Badge>{l.action}</Badge></td>
-                    <td className="small mono">{l.resource}{l.resource_id ? ` ${l.resource_id.slice(0, 8)}` : ''}</td>
-                    <td className="small mono" style={{ maxWidth: 380, wordBreak: 'break-word' }}>{l.details ? JSON.stringify(l.details) : ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {list.data.meta ? <Pager meta={list.data.meta} onPage={setPage} /> : null}
-        </div>
       )}
     </>
   );
@@ -193,10 +183,10 @@ export function ExportsPage() {
                 <tr key={e.id}>
                   <td>{fmtDate(e.created_at)}</td>
                   <td>{e.form_name}</td>
-                  <td>{e.format}</td>
+                  <td>{FILE_FORMATS[e.format] ?? e.format}</td>
                   <td><Badge tone={e.status === 'DONE' ? 'green' : e.status === 'FAILED' ? 'red' : 'amber'}>{e.expired ? 'expired' : e.status.toLowerCase()}</Badge>{e.error ? <div className="small err">{e.error}</div> : null}</td>
                   <td>{e.row_count ?? '—'}</td>
-                  <td>{e.status === 'DONE' && !e.expired ? <button className="btn sm" onClick={() => void openLink(async () => (await sapi<{ url: string }>(`/manage/exports/${e.id}`)).data.url)}>Download</button> : null}</td>
+                  <td>{e.status === 'DONE' && !e.expired ? <button className="btn sm" onClick={() => void openLink(async () => (await sapi<{ url: string }>(`/manage/exports/${e.id}?download=true`)).data.url)}>Download</button> : null}</td>
                 </tr>
               ))}
             </tbody>

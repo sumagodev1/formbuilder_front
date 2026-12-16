@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../api';
 import { bothDrops, DragGrip, moved, shifted, useDragSort } from '../components/DragSort';
-import { Badge, Confirm, ErrorBox, Field, Modal, Notice, Spinner, useAsync, useToast } from '../components/ui';
+import { Badge, Confirm, ErrorBox, Field, Modal, Notice, Spinner, useAsync, useConfirm, useToast } from '../components/ui';
 import {
   CHOICE_TYPES,
   CONDITION_OPS,
@@ -171,6 +171,7 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
   const [error, setError] = useState<unknown>(null);
   const [preview, setPreview] = useState<{ schema: FormSchema; masters: MasterData } | null>(null);
   const [confirmPublish, setConfirmPublish] = useState(false);
+  const [ask, askDialog] = useConfirm();
   const masters = useAsync(async () => (await sapi<MasterList[]>('/manage/masters')).data, []);
   const publishedKeys = useMemo(() => new Set(form.published ? allFields(form.published.schema).map((f) => f.key) : []), [form.published]);
 
@@ -311,7 +312,19 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
                     <div className="row">
                       <SectionEditor section={sec} fields={fieldsForRules} onChange={(x) => update((d) => { d.pages[pageIdx]!.sections[si] = x; })} />
                       <button className="btn sm" onClick={() => update((d) => { d.pages[pageIdx]!.sections.splice(si + 1, 0, copySections([sec], new Set(keys))[0]!); })}>Duplicate</button>
-                      {page.sections.length > 1 ? <button className="btn sm danger" onClick={() => { if (sec.fields.length && !window.confirm('Delete this section and its fields?')) return; update((d) => d.pages[pageIdx]!.sections.splice(si, 1)); }}>Delete</button> : null}
+                      {page.sections.length > 1 ? (
+                        <button
+                          className="btn sm danger"
+                          onClick={() => {
+                            const drop = () => update((d) => d.pages[pageIdx]!.sections.splice(si, 1));
+                            /* An empty section goes at once; one with fields is confirmed. */
+                            if (!sec.fields.length) return drop();
+                            ask({ title: 'Delete section', confirmLabel: 'Delete', danger: true, body: removedFromDraft(sec.title || `Section ${si + 1}`, sec.fields.length), run: drop });
+                          }}
+                        >
+                          Delete
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -343,10 +356,21 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
                         <button className="btn icon danger" aria-label="Delete" onClick={() => {
                           const published = publishedKeys.has(f.key);
                           const refs = referencesTo(schema, f.key);
-                          const usedBy = refs.length ? `\n\nIt is used by ${refs.join(', ')}: those rules will report an error until you change them.` : '';
-                          if (!window.confirm(`${published ? `"${f.label}" is in the published version. It will be left out of new versions; answers already given stay. Consider making it inactive instead.` : `Delete "${f.label}"?`}${usedBy}`)) return;
-                          update((d) => d.pages[pageIdx]!.sections[si]!.fields.splice(fi, 1));
-                          if (selected === f.id) setSelected(null);
+                          ask({
+                            title: 'Delete field',
+                            confirmLabel: 'Delete',
+                            danger: true,
+                            body: (
+                              <>
+                                <p>{published ? `“${f.label}” is in the published version. It will be left out of new versions; answers already given stay. Consider making it inactive instead.` : `“${f.label}” is removed from this draft.`}</p>
+                                {refs.length ? <p className="mt">It is used by {refs.join(', ')}: those rules will report an error until you change them.</p> : null}
+                              </>
+                            ),
+                            run: () => {
+                              update((d) => d.pages[pageIdx]!.sections[si]!.fields.splice(fi, 1));
+                              if (selected === f.id) setSelected(null);
+                            },
+                          });
                         }}>✕</button>
                       </span>
                     ) : null}
@@ -395,7 +419,18 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
               fields={fieldsForRules}
               onChange={(p) => update((d) => { d.pages[pageIdx] = p; })}
               onMove={(dir) => { update((d) => { const [x] = d.pages.splice(pageIdx, 1); d.pages.splice(pageIdx + dir, 0, x!); }); setPageIdx(pageIdx + dir); }}
-              onDelete={() => { if (!window.confirm('Delete this page and its fields?')) return; update((d) => d.pages.splice(pageIdx, 1)); setPageIdx(Math.max(0, pageIdx - 1)); }}
+              onDelete={() =>
+                ask({
+                  title: 'Delete page',
+                  confirmLabel: 'Delete',
+                  danger: true,
+                  body: removedFromDraft(page.title || 'Untitled page', page.sections.reduce((n, x) => n + x.fields.length, 0)),
+                  run: () => {
+                    update((d) => d.pages.splice(pageIdx, 1));
+                    setPageIdx(Math.max(0, pageIdx - 1));
+                  },
+                })
+              }
             />
           )}
         </div>
@@ -407,9 +442,14 @@ export function Builder({ form, onChanged }: { form: FormDetail; onChanged: () =
           <p>New applicants will get this version. Applications already started stay on their version, and submitted ones are never changed.</p>
         </Confirm>
       ) : null}
+      {askDialog}
     </div>
   );
 }
+
+/* What deleting a page or section takes with it. */
+const removedFromDraft = (name: string, fields: number) =>
+  fields ? `“${name}” and its ${fields === 1 ? 'field are' : `${fields} fields are`} removed from this draft.` : `“${name}” is removed from this draft.`;
 
 function AddField({ onAdd }: { onAdd: (t: FieldType) => void }) {
   const [open, setOpen] = useState(false);
@@ -467,6 +507,10 @@ function SectionEditor({ section, fields, onChange }: { section: PageDef['sectio
 function num(v: string): number | undefined {
   return v.trim() === '' || Number.isNaN(Number(v)) ? undefined : Number(v);
 }
+
+/* A Number field that is really a phone, PIN or ID number (by its label or key): compared as a value, it fails. */
+const IDENTIFIER_RE = /phone|mobile|\bcell|contact|whats\s?app|\btel\b|aadh?aar|\bpin\b|pin\s?code|postal|zip|account\s?no|\bid\s?no/i;
+export const looksLikeIdentifier = (f: Pick<FieldDef, 'type' | 'label' | 'key'>) => f.type === 'number' && (IDENTIFIER_RE.test(f.label) || IDENTIFIER_RE.test(f.key.replace(/_/g, ' ')));
 
 function FieldInspector({ field: f, editable, keyLocked, takenKeys, fields, masters, issues, onChange, publishedOptions }: { field: FieldDef; editable: boolean; keyLocked: boolean; takenKeys: Set<string>; fields: FieldDef[]; masters: MasterList[]; issues: { message: string }[]; onChange: (f: FieldDef) => void; publishedOptions?: Set<string> }) {
   const set = (patch: Partial<FieldDef>) => onChange({ ...f, ...patch });
@@ -542,10 +586,15 @@ function FieldInspector({ field: f, editable, keyLocked, takenKeys, fields, mast
         <details open>
           <summary className="label">Checks</summary>
           <div className="stack mt">
-            {isText ? (
+            {f.type === 'phone' ? (
               <div className="grid2">
-                <Field label="Min length"><input className="inp" type="number" value={v.minLength ?? ''} onChange={(e) => setV({ minLength: num(e.target.value) })} /></Field>
-                <Field label="Max length"><input className="inp" type="number" value={v.maxLength ?? ''} onChange={(e) => setV({ maxLength: num(e.target.value) })} /></Field>
+                <Field label="Fewest digits" hint="Set both to 10 for a 10-digit mobile number"><input className="inp" type="number" min={7} max={15} value={v.minLength ?? ''} onChange={(e) => setV({ minLength: num(e.target.value) })} /></Field>
+                <Field label="Most digits" hint="Any phone number: 7 to 15 digits"><input className="inp" type="number" min={7} max={15} value={v.maxLength ?? ''} onChange={(e) => setV({ maxLength: num(e.target.value) })} /></Field>
+              </div>
+            ) : isText ? (
+              <div className="grid2">
+                <Field label="Min length (characters)"><input className="inp" type="number" min={0} value={v.minLength ?? ''} onChange={(e) => setV({ minLength: num(e.target.value) })} /></Field>
+                <Field label="Max length (characters)"><input className="inp" type="number" min={1} value={v.maxLength ?? ''} onChange={(e) => setV({ maxLength: num(e.target.value) })} /></Field>
               </div>
             ) : null}
             {isText ? (
@@ -555,11 +604,18 @@ function FieldInspector({ field: f, editable, keyLocked, takenKeys, fields, mast
               </>
             ) : null}
             {f.type === 'number' ? (
-              <div className="grid3">
-                <Field label="Minimum"><input className="inp" type="number" value={v.min ?? ''} onChange={(e) => setV({ min: num(e.target.value) })} /></Field>
-                <Field label="Maximum"><input className="inp" type="number" value={v.max ?? ''} onChange={(e) => setV({ max: num(e.target.value) })} /></Field>
-                <Field label="Decimals"><input className="inp" type="number" min={0} max={6} value={v.decimals ?? ''} onChange={(e) => setV({ decimals: num(e.target.value) })} /></Field>
-              </div>
+              <>
+                {looksLikeIdentifier(f) ? (
+                  <Notice tone="warn">
+                    “{f.label}” looks like a phone, PIN or ID number. A Number field checks the <em>value</em> (Largest value 10 means the answer must be 10 or less), drops leading zeros and shows up/down arrows. Use the <strong>Phone</strong> type for phone numbers (it checks the number of digits), or <strong>Short text</strong> with a pattern such as <code>[0-9]{'{6}'}</code> for codes.
+                  </Notice>
+                ) : null}
+                <div className="grid3">
+                  <Field label="Smallest value" hint="A value, not a number of digits"><input className="inp" type="number" value={v.min ?? ''} onChange={(e) => setV({ min: num(e.target.value) })} /></Field>
+                  <Field label="Largest value" hint="A value, not a number of digits"><input className="inp" type="number" value={v.max ?? ''} onChange={(e) => setV({ max: num(e.target.value) })} /></Field>
+                  <Field label="Decimals"><input className="inp" type="number" min={0} max={6} value={v.decimals ?? ''} onChange={(e) => setV({ decimals: num(e.target.value) })} /></Field>
+                </div>
+              </>
             ) : null}
             {f.type === 'date' || f.type === 'datetime' ? (
               <>
@@ -633,6 +689,7 @@ function OptionsEditor({ field: f, fields, masters, onChange, publishedValues }:
   const setOpts = (o: NonNullable<FieldDef['options']>) => onChange({ ...f, options: o });
   const optionDrag = useDragSort((from, to) => setOpts(moved(opts, from, to)));
   const [bulk, setBulk] = useState('');
+  const [ask, askDialog] = useConfirm();
   return (
     <div className="stack tight">
       <span className="label">Choices</span>
@@ -669,8 +726,17 @@ function OptionsEditor({ field: f, fields, masters, onChange, publishedValues }:
                 className="btn icon danger"
                 aria-label="Remove"
                 onClick={() => {
-                  if (publishedValues?.has(o.value) && !window.confirm(`"${o.label}" is offered in the published version and answers may use it. Earlier answers keep their label, but new applicants will not see it. Switch it off instead of deleting? Press OK to delete anyway.`)) return;
-                  setOpts(opts.filter((_, j) => j !== i));
+                  const drop = () => setOpts(opts.filter((_, j) => j !== i));
+                  /* Only an option the published version offers is confirmed: answers may use it. */
+                  if (!publishedValues?.has(o.value)) return drop();
+                  ask({
+                    title: 'Delete option',
+                    confirmLabel: 'Delete anyway',
+                    cancelLabel: 'Keep it',
+                    danger: true,
+                    body: `“${o.label}” is offered in the published version and answers may use it. Earlier answers keep their label, but new applicants will not see it. To take it out of the form without deleting it, untick its Active box instead.`,
+                    run: drop,
+                  });
                 }}
               >
                 ✕
@@ -688,6 +754,7 @@ function OptionsEditor({ field: f, fields, masters, onChange, publishedValues }:
           <p className="hint">Switch an option off instead of deleting it when answers use it: earlier answers keep their label.</p>
         </>
       )}
+      {askDialog}
     </div>
   );
 }

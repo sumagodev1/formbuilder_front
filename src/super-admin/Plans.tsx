@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, keys, type Options } from '../api';
 import { check, futureProblem, nowIn } from '../components/checks';
 import { DragGrip, moved, useDragSort } from '../components/DragSort';
@@ -44,6 +44,13 @@ const COLUMN: Record<PlanLimitKey, 'max_forms' | 'max_submissions' | 'max_users'
 
 export const usePlans = () => useAsync(async () => (await papi<Plan[]>('/platform/plans')).data, []);
 
+/*
+ * A project's status as the list filters it: a status set by hand wins over the expiry, and an active project whose
+ * expiry has passed is expired (closed until renewed). An inactive or archived project stays inactive or archived.
+ */
+export const ProjectStatusBadge = ({ status, expired }: { status: string; expired?: boolean }) =>
+  status === 'ACTIVE' && expired ? <Badge tone="red">Expired</Badge> : <Badge tone={status === 'ACTIVE' ? 'green' : status === 'INACTIVE' ? 'amber' : undefined}>{status.toLowerCase()}</Badge>;
+
 /* "2026-12-07T10:30" + days, in the same time zone (the value of a datetime-local input). */
 export function daysFromNowIn(timeZone: string, days: number): string {
   const [date, time] = nowIn(timeZone).split('T');
@@ -76,8 +83,11 @@ export function PlatformPlans() {
   const list = usePlans();
   const toast = useToast();
   const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [show, setShow] = useState<'ALL' | PlanStatus>('ALL');
+  /* The plans shown live in the address (?show=ACTIVE), so the dashboard's "Active plans" opens them. */
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('show');
+  const show: 'ALL' | PlanStatus = PLAN_STATUSES.some((s) => s.value === asked) ? (asked as PlanStatus) : 'ALL';
+  const setShow = (s: 'ALL' | PlanStatus) => setParams((p) => { if (s === 'ALL') p.delete('show'); else p.set('show', s); return p; }, { replace: true });
   const [confirm, setConfirm] = useState<null | { title: string; body: string; danger?: boolean; confirmLabel?: string; cancelLabel?: string; run: () => Promise<void> }>(null);
   const all = list.data ?? [];
   const shown = show === 'ALL' ? all : all.filter((p) => p.status === show);
@@ -99,19 +109,19 @@ export function PlatformPlans() {
         list.reload();
       });
   });
-  const setActive = async (p: Plan, on: boolean) => {
-    setBusy(p.id);
-    setError(null);
-    try {
-      const r = await papi<Plan>(`/platform/plans/${p.id}`, { method: 'PATCH', body: { status: on ? 'ACTIVE' : 'INACTIVE' } });
-      list.setData(all.map((x) => (x.id === p.id ? r.data : x)));
-      toast(on ? `${p.name} activated: it can be chosen for projects` : `${p.name} deactivated: not offered until you activate it again`);
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const setActive = (p: Plan, on: boolean) =>
+    setConfirm({
+      title: on ? `Activate ${p.name}` : `Deactivate ${p.name}`,
+      confirmLabel: on ? 'Activate' : 'Deactivate',
+      body: on
+        ? `${p.name} can be chosen for projects again.`
+        : `${p.name} is no longer offered for projects until you activate it again. ${p.projects ? `The ${p.projects === 1 ? 'project that has it keeps' : `${p.projects} projects that have it keep`} it.` : 'No project has it.'}`,
+      run: async () => {
+        const r = await papi<Plan>(`/platform/plans/${p.id}`, { method: 'PATCH', body: { status: on ? 'ACTIVE' : 'INACTIVE' } });
+        list.setData((list.data ?? []).map((x) => (x.id === p.id ? r.data : x)));
+        toast(on ? `${p.name} activated: it can be chosen for projects` : `${p.name} deactivated: not offered until you activate it again`);
+      },
+    });
   const cancelPlan = (p: Plan) =>
     setConfirm({
       title: `Cancel ${p.name}`,
@@ -165,7 +175,7 @@ export function PlatformPlans() {
                   <DragGrip {...drag.handle(i)} />
                   <h2 className="plan-name">{p.name}</h2>
                 </div>
-                {p.status === 'CANCELLED' ? <Badge tone="red">Cancelled</Badge> : <ActiveSwitch on={p.status === 'ACTIVE'} busy={busy === p.id} name={p.name} onChange={(on) => void setActive(p, on)} />}
+                {p.status === 'CANCELLED' ? <Badge tone="red">Cancelled</Badge> : <ActiveSwitch on={p.status === 'ACTIVE'} name={p.name} onChange={(on) => setActive(p, on)} />}
               </div>
               <div className="plan-price">{priceLabel(p.price, p.currency, p.billing_period)}</div>
               {p.description ? <p className="small muted">{p.description}</p> : null}
@@ -413,8 +423,8 @@ function PlanForm({ plan }: { plan: PlanDetail | null }) {
               {plan.projectList.map((x) => (
                 <tr key={x.id}>
                   <td><Link to={`/super-admin/projects/${x.id}`}>{x.name}</Link> <span className="small muted">{x.code}</span></td>
-                  <td>{x.expired ? <Badge tone="red">Expired</Badge> : <Badge tone={x.status === 'ACTIVE' ? 'green' : 'amber'}>{x.status.toLowerCase()}</Badge>}</td>
-                  <td className="small">{x.expires_at ? fmtDate(x.expires_at) : 'Never'}</td>
+                  <td><ProjectStatusBadge status={x.status} expired={x.expired} /></td>
+                  <td className="small">{x.expires_at ? `${fmtDate(x.expires_at)}${x.expired ? ' (expired)' : ''}` : 'Never'}</td>
                 </tr>
               ))}
             </tbody>

@@ -22,9 +22,9 @@ export interface PlatformInfo {
 export const PLATFORM_DEFAULTS: PlatformInfo = {
   name: 'Forms Platform',
   tagline: 'Registrations, admissions and applications — configured, not coded',
-  primaryColor: '#b5551c',
-  accentColor: '#e88c2c',
-  sidebarColor: '#3f1b06',
+  primaryColor: '#4f46e5',
+  accentColor: '#0284c7',
+  sidebarColor: '#1e1b4b',
   supportEmail: null,
   supportPhone: null,
   landingHeadline: null,

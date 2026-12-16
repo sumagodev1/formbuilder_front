@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, NavLink, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, keys, onUnauthorized, saved, type Options } from '../api';
 import { check, emailProblem, nameProblem, passwordProblem, phoneProblem } from '../components/checks';
-import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, PasswordInput, Spinner, fmtBytes, fmtDate, useAsync, useToast, timeZones } from '../components/ui';
+import { Badge, BrandMark, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, PasswordInput, SignOutButton, Spinner, UserChip, fmtBytes, fmtDate, useAsync, useConfirm, useToast, timeZones } from '../components/ui';
 import { AuthFrame } from '../manage/AuthPages';
 import { mixColour, PLATFORM_DEFAULTS, usePlatformInfo, useReloadPlatformInfo } from '../platform';
 import type { Subscription } from '../components/plan-ui';
-import { SubscriptionCard, SubscriptionFields, subscriptionProblems, type SubscriptionValue } from './Plans';
+import { planStatusLabel } from '../engine';
+import { ProjectStatusBadge, SubscriptionCard, SubscriptionFields, subscriptionProblems, usePlans, type SubscriptionValue } from './Plans';
 
 /*
  * The Platform Super Admin console (/super-admin): its own sign-in, token and session, never a project membership.
@@ -114,13 +115,18 @@ export function PlatformLayout() {
   const p = usePlatform();
   const brand = usePlatformInfo();
   const navigate = useNavigate();
+  /* The sidebar on a phone: opened by the menu button, closed by a link or a tap beside it. */
+  const [open, setOpen] = useState(false);
   if (p.loading) return <Spinner />;
   if (!p.admin) return <Navigate to="/super-admin/login" replace />;
   return (
     <div className="shell">
-      <aside className="sidebar" aria-label="Platform">
-        <div className="brand">{brand.name}</div>
-        <nav>
+      <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Platform">
+        <div className="brand">
+          <BrandMark name={brand.name} />
+          <span className="brand-name">{brand.name}</span>
+        </div>
+        <nav onClick={() => setOpen(false)}>
           <NavLink to="/super-admin" end>Dashboard</NavLink>
           <NavLink to="/super-admin/projects">Projects</NavLink>
           <NavLink to="/super-admin/plans">Subscription plans</NavLink>
@@ -130,12 +136,18 @@ export function PlatformLayout() {
           <NavLink to="/super-admin/security">My password</NavLink>
         </nav>
       </aside>
+      {open ? <div className="sidebar-backdrop" onClick={() => setOpen(false)} aria-hidden="true" /> : null}
       <div className="main">
         <header className="topbar">
-          <strong>Platform administration</strong>
           <div className="row">
-            <span className="small muted">{p.admin.email}</span>
-            <button className="btn sm" onClick={async () => { await p.signOut(); navigate('/super-admin/login'); }}>Sign out</button>
+            <button className="btn sm menu-toggle" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Menu">
+              ☰
+            </button>
+            <strong className="topbar-title">Platform administration</strong>
+          </div>
+          <div className="row">
+            <UserChip name={p.admin.name} email={p.admin.email} />
+            <SignOutButton onSignOut={async () => { await p.signOut(); navigate('/super-admin/login'); }}>You will need to sign in again to use the console. Anything you have not saved will be lost.</SignOutButton>
           </div>
         </header>
         <div className="content"><Outlet /></div>
@@ -144,38 +156,57 @@ export function PlatformLayout() {
   );
 }
 
+/* The groups of projects the dashboard counts; the projects list filters by the same ones (?scope=…). */
+export const PROJECT_GROUPS: Record<string, string> = {
+  active: 'Active and not expired',
+  inactive: 'Inactive or expired',
+  expiring: 'Plan expiring in 30 days',
+};
+
+/*
+ * The dashboard cards: [label, count, where it leads]. A group of projects opens the projects list filtered to it; a
+ * total of forms, applications or staff opens the projects list, which gives it per project.
+ */
+export function platformCards(t: Record<string, number>): [string, number, string][] {
+  const projects = '/super-admin/projects';
+  return [
+    ['Projects', t.projects!, projects],
+    ['Active projects', t.active_projects!, `${projects}?scope=active`],
+    ['Inactive / expired', t.inactive_projects!, `${projects}?scope=inactive`],
+    ['Published forms', t.published_forms!, projects],
+    ['Submissions', t.submissions!, projects],
+    ['Submissions (7 days)', t.submissions_7d!, projects],
+    ['Drafts', t.drafts!, projects],
+    ['Staff users', t.staff_users!, projects],
+    ['Active plans', t.plans!, '/super-admin/plans?show=ACTIVE'],
+    ['Plans expiring in 30 days', t.expiring_30d!, `${projects}?scope=expiring`],
+  ];
+}
+
 export function PlatformDashboard() {
-  const d = useAsync(async () => (await papi<{ totals: Record<string, number>; topProjects: { id: string; name: string; code: string; status: string; submissions: number; drafts: number; last_activity: string | null }[] }>('/platform/dashboard')).data, []);
+  const d = useAsync(async () => (await papi<{ totals: Record<string, number>; topProjects: { id: string; name: string; code: string; status: string; expired: boolean; submissions: number; drafts: number; last_activity: string | null }[] }>('/platform/dashboard')).data, []);
   if (!d.data) return d.error ? <ErrorBox error={d.error} /> : <Spinner />;
   const t = d.data.totals;
-  const cards: [string, number][] = [
-    ['Projects', t.projects!],
-    ['Active projects', t.active_projects!],
-    ['Inactive / expired', t.inactive_projects!],
-    ['Published forms', t.published_forms!],
-    ['Submissions', t.submissions!],
-    ['Submissions (7 days)', t.submissions_7d!],
-    ['Drafts', t.drafts!],
-    ['Staff users', t.staff_users!],
-    ['Active plans', t.plans!],
-    ['Plans expiring in 30 days', t.expiring_30d!],
-  ];
   return (
     <>
       <PageHead title="Platform dashboard" sub="Aggregate usage across projects. Candidate answers are never shown here." actions={<Link className="btn primary" to="/super-admin/projects/new">New project</Link>} />
-      <div className="stats mb">{cards.map(([l, v]) => <div key={l} className="stat"><div className="label">{l}</div><div className="value">{v}</div></div>)}</div>
+      <div className="stats mb">{platformCards(t).map(([l, v, to]) => <Link key={l} className="stat" to={to}><div className="label">{l}</div><div className="value">{v}</div></Link>)}</div>
       <div className="card flush table-wrap">
         <div className="card-head" style={{ padding: '14px 18px 0' }}><h2>Projects by submissions</h2></div>
         <table className="table">
           <thead><tr><th>Project</th><th>Status</th><th>Submissions</th><th>Drafts</th><th>Last activity</th></tr></thead>
-          <tbody>{d.data.topProjects.map((p) => <tr key={p.id}><td><Link to={`/super-admin/projects/${p.id}`}>{p.name}</Link> <span className="small muted">{p.code}</span></td><td><StatusBadge status={p.status} /></td><td>{p.submissions}</td><td>{p.drafts}</td><td className="small">{fmtDate(p.last_activity)}</td></tr>)}</tbody>
+          <tbody>{d.data.topProjects.map((p) => <tr key={p.id}><td><Link to={`/super-admin/projects/${p.id}`}>{p.name}</Link> <span className="small muted">{p.code}</span></td><td><StatusBadge status={p.status} expired={p.expired} /></td><td>{p.submissions}</td><td>{p.drafts}</td><td className="small">{fmtDate(p.last_activity)}</td></tr>)}</tbody>
         </table>
       </div>
     </>
   );
 }
 
-const StatusBadge = ({ status, expired }: { status: string; expired?: boolean }) => <Badge tone={expired ? 'red' : status === 'ACTIVE' ? 'green' : status === 'INACTIVE' ? 'amber' : undefined}>{expired ? 'Expired' : status.toLowerCase()}</Badge>;
+const StatusBadge = ProjectStatusBadge;
+
+/* The list's status filter: every project is in exactly one of them (see ProjectStatusBadge). */
+const PROJECT_STATUSES: [string, string][] = [['ACTIVE', 'Active'], ['EXPIRED', 'Expired'], ['INACTIVE', 'Inactive'], ['ARCHIVED', 'Archived']];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface ProjectRow {
   id: string;
@@ -192,23 +223,59 @@ interface ProjectRow {
 }
 
 export function PlatformProjects() {
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const list = useAsync(async () => await papi<ProjectRow[]>('/platform/projects', { query: { page, limit: 25, search: search || undefined, status: status || undefined } }), [page, search, status]);
+  /*
+   * The search, the filters and the page live in the address: a dashboard card opens the list already filtered, and
+   * going back from a project returns to the same list. A value the list does not know is ignored.
+   */
+  const [params, setParams] = useSearchParams();
+  const known = (value: string | null, ok: (v: string) => boolean) => (value && ok(value) ? value : '');
+  const page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
+  const search = params.get('search') ?? '';
+  const status = known(params.get('status'), (v) => PROJECT_STATUSES.some(([s]) => s === v));
+  const scope = known(params.get('scope'), (v) => Object.prototype.hasOwnProperty.call(PROJECT_GROUPS, v));
+  const planId = known(params.get('planId'), (v) => v === 'none' || UUID_RE.test(v));
+  const filtered = !!(search || status || scope || planId);
+  /* Changing a filter goes back to the first page; typing does not add a history entry per letter. */
+  const update = (changes: Partial<Record<'search' | 'status' | 'scope' | 'planId' | 'page', string>>) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      for (const [key, value] of Object.entries(changes)) if (value) next.set(key, value); else next.delete(key);
+      if (!('page' in changes)) next.delete('page');
+      return next;
+    }, { replace: true });
+  const plans = usePlans();
+  const list = useAsync(
+    async () => await papi<ProjectRow[]>('/platform/projects', { query: { page, limit: 25, search: search || undefined, status: status || undefined, scope: scope || undefined, planId: planId || undefined } }),
+    [page, search, status, scope, planId],
+  );
   return (
     <>
       <PageHead title="Projects" actions={<Link className="btn primary" to="/super-admin/projects/new">New project</Link>} />
       <div className="card mb row">
-        <input className="inp" style={{ width: 280 }} type="search" placeholder="Search name, code or path" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-        <select className="inp" style={{ width: 160 }} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} aria-label="Status"><option value="">Any status</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="ARCHIVED">Archived</option></select>
+        <input className="inp" style={{ width: 280 }} type="search" placeholder="Search name, code or path" value={search} onChange={(e) => update({ search: e.target.value })} aria-label="Search" />
+        <select className="inp" style={{ width: 160 }} value={status} onChange={(e) => update({ status: e.target.value })} aria-label="Status">
+          <option value="">Any status</option>
+          {PROJECT_STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <select className="inp" style={{ width: 200 }} value={planId} onChange={(e) => update({ planId: e.target.value })} aria-label="Plan">
+          <option value="">Any plan</option>
+          <option value="none">No plan</option>
+          {plans.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.status !== 'ACTIVE' ? ` (${planStatusLabel(p.status).toLowerCase()})` : ''}</option>)}
+          {planId && planId !== 'none' && !plans.data?.some((p) => p.id === planId) ? <option value={planId}>{plans.data ? 'Unknown plan' : 'Loading plans…'}</option> : null}
+        </select>
+        {scope ? <span className="badge indigo">{PROJECT_GROUPS[scope]}<button type="button" className="chip-x" aria-label={`Remove filter: ${PROJECT_GROUPS[scope]}`} onClick={() => update({ scope: '' })}>×</button></span> : null}
+        {filtered ? <button type="button" className="btn ghost sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>Clear filters</button> : null}
       </div>
       <ErrorBox error={list.error} />
-      {!list.data ? <Spinner /> : !list.data.data.length ? <div className="card"><Empty title="No projects" /></div> : (
+      {!list.data ? <Spinner /> : !list.data.data.length ? (
+        <div className="card">
+          {filtered ? <Empty title="No projects match these filters"><button type="button" className="btn sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>Clear filters</button></Empty> : <Empty title="No projects" />}
+        </div>
+      ) : (
         <div className="card flush">
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Project</th><th>Path</th><th>Status</th><th>Forms</th><th>Members</th><th>Submissions</th><th>Plan / expiry</th></tr></thead>
+              <thead><tr><th>Project</th><th>Path</th><th>Status</th><th>Forms</th><th>Members</th><th>Submissions</th><th>Drafts</th><th>Plan / expiry</th></tr></thead>
               <tbody>
                 {list.data.data.map((p) => (
                   <tr key={p.id}>
@@ -218,13 +285,14 @@ export function PlatformProjects() {
                     <td>{p.stats?.published_forms ?? 0} / {p.stats?.forms ?? 0}</td>
                     <td>{p.stats?.members ?? 0}</td>
                     <td>{p.stats?.submitted ?? 0}</td>
-                    <td className="small">{p.plan_name ?? 'No plan'}{p.plan_status && p.plan_status !== 'ACTIVE' ? ` (${p.plan_status.toLowerCase()})` : ''} · {p.expires_at ? fmtDate(p.expires_at, false) : 'no expiry'}</td>
+                    <td>{p.stats?.drafts ?? 0}</td>
+                    <td className="small">{p.plan_name ?? 'No plan'}{p.plan_status && p.plan_status !== 'ACTIVE' ? ` (${planStatusLabel(p.plan_status).toLowerCase()})` : ''} · {p.expires_at ? `${p.expired ? 'expired' : 'expires'} ${fmtDate(p.expires_at, false)}` : 'no expiry'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {list.data.meta ? <Pager meta={list.data.meta} onPage={setPage} /> : null}
+          {list.data.meta ? <Pager meta={list.data.meta} onPage={(n) => update({ page: n > 1 ? String(n) : '' })} /> : null}
         </div>
       )}
     </>
@@ -524,13 +592,27 @@ export function PlatformAdmins() {
   const p = usePlatform();
   const list = useAsync(async () => (await papi<{ id: string; name: string; email: string; status: string; last_login_at: string | null }[]>('/platform/admins')).data, []);
   const [adding, setAdding] = useState(false);
-  /* Errors of the list's own actions (activate/deactivate); the dialog keeps its errors inside it. */
-  const [error, setError] = useState<unknown>(null);
+  /* Activate / deactivate: confirmed first; an error stays in that dialog. */
+  const [ask, askDialog] = useConfirm();
+  const toggle = (a: { id: string; name: string; email: string; status: string }) => {
+    const deactivate = a.status === 'ACTIVE';
+    ask({
+      title: deactivate ? 'Deactivate Super Admin' : 'Activate Super Admin',
+      confirmLabel: deactivate ? 'Deactivate' : 'Activate',
+      danger: deactivate,
+      body: deactivate
+        ? `${a.name} (${a.email}) is signed out at once and can no longer sign in to the console until activated again.`
+        : `${a.name} (${a.email}) can sign in to the console again.`,
+      run: async () => {
+        await papi(`/platform/admins/${a.id}`, { method: 'PATCH', body: { status: deactivate ? 'INACTIVE' : 'ACTIVE' } });
+        list.reload();
+      },
+    });
+  };
   return (
     <>
       <PageHead title="Super Admins" actions={<button className="btn primary" onClick={() => setAdding(true)}>Add Super Admin</button>} />
       <ErrorBox error={list.error} />
-      <ErrorBox error={error} />
       {!list.data ? <Spinner /> : (
         <div className="card flush table-wrap">
           <table className="table">
@@ -541,7 +623,7 @@ export function PlatformAdmins() {
                   <td><strong>{a.name}</strong><div className="small muted">{a.email}</div></td>
                   <td><Badge tone={a.status === 'ACTIVE' ? 'green' : 'red'}>{a.status.toLowerCase()}</Badge></td>
                   <td className="small">{fmtDate(a.last_login_at)}</td>
-                  <td>{a.id !== p.admin?.id ? <button className="btn sm" onClick={async () => { setError(null); try { await papi(`/platform/admins/${a.id}`, { method: 'PATCH', body: { status: a.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' } }); list.reload(); } catch (e) { setError(e); } }}>{a.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}</button> : null}</td>
+                  <td>{a.id !== p.admin?.id ? <button className="btn sm" onClick={() => toggle(a)}>{a.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}</button> : null}</td>
                 </tr>
               ))}
             </tbody>
@@ -549,6 +631,7 @@ export function PlatformAdmins() {
         </div>
       )}
       {adding ? <AddSuperAdmin onClose={() => setAdding(false)} onDone={() => { setAdding(false); list.reload(); }} /> : null}
+      {askDialog}
     </>
   );
 }
@@ -584,27 +667,6 @@ function AddSuperAdmin({ onClose, onDone }: { onClose: () => void; onDone: () =>
         <ErrorBox error={error} inline={['name', 'email', 'password']} />
       </div>
     </Modal>
-  );
-}
-
-export function PlatformActivity() {
-  const [page, setPage] = useState(1);
-  const list = useAsync(async () => await papi<{ id: number; project_name: string | null; actor_label: string | null; action: string; resource: string; details: unknown; ip: string | null; created_at: string }[]>('/platform/audit', { query: { page, limit: 50 } }), [page]);
-  return (
-    <>
-      <PageHead title="Platform activity" sub="Actions of Super Admins." />
-      {!list.data ? <Spinner /> : (
-        <div className="card flush">
-          <div className="table-wrap">
-            <table className="table">
-              <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Project</th><th>Details</th></tr></thead>
-              <tbody>{list.data.data.map((l) => <tr key={l.id}><td className="small">{fmtDate(l.created_at)}</td><td className="small">{l.actor_label}<div className="muted">{l.ip}</div></td><td><Badge>{l.action}</Badge></td><td>{l.project_name ?? '—'}</td><td className="small mono">{l.details ? JSON.stringify(l.details) : ''}</td></tr>)}</tbody>
-            </table>
-          </div>
-          {list.data.meta ? <Pager meta={list.data.meta} onPage={setPage} /> : null}
-        </div>
-      )}
-    </>
   );
 }
 
@@ -737,7 +799,7 @@ export function PlatformSettingsPage() {
             </div>
             <div className="row">
               <button type="button" className="btn sm" onClick={() => setV((o) => ({ ...o, primaryColor: PLATFORM_DEFAULTS.primaryColor, accentColor: PLATFORM_DEFAULTS.accentColor, sidebarColor: PLATFORM_DEFAULTS.sidebarColor }))}>
-                Back to the orange palette
+                Back to the default palette
               </button>
             </div>
           </div>
@@ -765,17 +827,17 @@ export function PlatformSettingsPage() {
         <div className="card" style={{ gridColumn: 'span 2', position: 'sticky', top: 70 }}>
           <h2 className="mb">Preview</h2>
           <div className="platform-preview">
-            <div className="pp-side" style={{ background: `linear-gradient(180deg, ${preview.sidebar}, ${mixColour(preview.sidebar, preview.primary, 0.55)})`, borderRight: `3px solid ${preview.accent}` }}>
+            <div className="pp-side" style={{ background: `linear-gradient(180deg, ${preview.sidebar}, ${mixColour(preview.sidebar, preview.primary, 0.55)})` }}>
               <div className="pp-brand">
                 {v.name || PLATFORM_DEFAULTS.name}
               </div>
-              <div className="pp-item active" style={{ background: preview.primary }}>
+              <div className="pp-item active" style={{ background: preview.primary, boxShadow: `inset 3px 0 0 ${preview.accent}` }}>
                 Dashboard
               </div>
               <div className="pp-item">Applications</div>
               <div className="pp-item">Forms</div>
             </div>
-            <div className="pp-main" style={{ borderTop: `3px solid ${preview.accent}` }}>
+            <div className="pp-main" style={{ borderTop: '3px solid transparent', borderImage: `linear-gradient(90deg, ${preview.primary}, ${preview.accent}) 1` }}>
               <strong>Dashboard</strong>
               <button type="button" className="btn sm" style={{ background: preview.primary, borderColor: preview.primary, color: '#fff' }}>
                 New form

@@ -12,7 +12,7 @@ import {
   type PageDef,
 } from '../engine';
 import { Markdown } from '../components/Markdown';
-import { fmtBytes } from '../components/ui';
+import { fmtBytes, useConfirm } from '../components/ui';
 
 /*
  * Renders the pages of a form schema: the public form, the builder's preview and staff corrections use the same
@@ -316,7 +316,8 @@ function FieldControl(props: RendererProps & { field: FieldDef; required: boolea
           {...common}
           value={text(value)}
           placeholder={f.placeholder}
-          maxLength={v.maxLength ?? 5000}
+          /* A phone's limit counts digits: leave room for +, spaces and dashes. */
+          maxLength={f.type === 'phone' ? 24 : (v.maxLength ?? 5000)}
           onChange={(e) => onChange(f.key, e.target.value)}
         />
       );
@@ -397,6 +398,13 @@ function RepeaterControl(props: RendererProps & { field: FieldDef; value: Answer
   const rows = Array.isArray(props.value) ? (props.value as Record<string, string | number | boolean | null>[]) : [];
   const max = f.repeater?.maxItems ?? 20;
   const set = (next: typeof rows) => props.onChange(f.key, next.length ? next : null);
+  const [ask, askDialog] = useConfirm();
+  /* An empty entry goes at once; one with answers is confirmed. */
+  const remove = (i: number) => {
+    const drop = () => set(rows.filter((_, j) => j !== i));
+    if (!Object.values(rows[i] ?? {}).some((v) => v !== null && v !== '' && v !== false)) return drop();
+    ask({ title: `Remove ${f.label} ${i + 1}`, confirmLabel: 'Remove', danger: true, body: 'The answers in this entry are removed.', run: drop });
+  };
   return (
     <div className="stack">
       {rows.map((row, i) => (
@@ -406,7 +414,7 @@ function RepeaterControl(props: RendererProps & { field: FieldDef; value: Answer
               {f.label} {i + 1}
             </strong>
             {!props.readOnly ? (
-              <button type="button" className="btn sm danger" onClick={() => set(rows.filter((_, j) => j !== i))}>
+              <button type="button" className="btn sm danger" onClick={() => remove(i)}>
                 Remove
               </button>
             ) : null}
@@ -433,6 +441,7 @@ function RepeaterControl(props: RendererProps & { field: FieldDef; value: Answer
           </button>
         </div>
       ) : null}
+      {askDialog}
     </div>
   );
 }
@@ -494,6 +503,7 @@ function FileControl(props: RendererProps & { field: FieldDef; value: AnswerValu
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [over, setOver] = useState(false);
+  const [ask, askDialog] = useConfirm();
   const max = f.type === 'signature' ? 1 : (f.validation?.maxFiles ?? (f.multiple ? 10 : 1));
   const kinds = f.type === 'image' ? (f.validation?.fileTypes ?? ['jpg', 'png', 'webp']) : (f.validation?.fileTypes ?? ['pdf', 'jpg', 'png']);
   const add = async (file: File) => {
@@ -523,7 +533,22 @@ function FileControl(props: RendererProps & { field: FieldDef; value: AnswerValu
                 View
               </button>
               {!props.readOnly ? (
-                <button type="button" className="btn sm danger" onClick={() => props.onChange(f.key, ids.filter((x) => x !== d.id).length ? ids.filter((x) => x !== d.id) : null)}>
+                <button
+                  type="button"
+                  className="btn sm danger"
+                  onClick={() =>
+                    ask({
+                      title: f.type === 'signature' ? 'Remove signature' : 'Remove file',
+                      confirmLabel: 'Remove',
+                      danger: true,
+                      body: f.type === 'signature' ? 'Your signature is removed from this answer. You can sign again afterwards.' : `“${d.original_name}” is removed from this answer. To use it again, you have to upload it again.`,
+                      run: () => {
+                        const rest = ids.filter((x) => x !== d.id);
+                        props.onChange(f.key, rest.length ? rest : null);
+                      },
+                    })
+                  }
+                >
                   Remove
                 </button>
               ) : null}
@@ -585,6 +610,7 @@ function FileControl(props: RendererProps & { field: FieldDef; value: AnswerValu
         )
       ) : null}
       {problem ? <span className="err" role="alert">{problem}</span> : null}
+      {askDialog}
     </div>
   );
 }

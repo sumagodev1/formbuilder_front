@@ -128,6 +128,28 @@ export function ErrorBox({ error, inline }: { error: unknown; inline?: string[] 
   );
 }
 
+/* The first letter of a name, for a brand mark or an avatar. */
+export const initialOf = (name: string) => (name.trim().charAt(0) || '?').toUpperCase();
+
+/* The platform's mark: the first letter of its name in a tile of its two colours (decorative). */
+export function BrandMark({ name }: { name: string }) {
+  return (
+    <span className="brand-mark" aria-hidden="true">
+      {initialOf(name)}
+    </span>
+  );
+}
+
+/* Who is signed in: an initial and the e-mail address (hidden on a phone, where the Profile link remains). */
+export function UserChip({ name, email }: { name: string; email: string }) {
+  return (
+    <span className="user-chip hide-sm" title={name}>
+      <span className="avatar" aria-hidden="true">{initialOf(name || email)}</span>
+      <span className="email">{email}</span>
+    </span>
+  );
+}
+
 export function Badge({ tone, children }: { tone?: 'green' | 'amber' | 'red' | 'blue' | 'indigo'; children: ReactNode }) {
   return <span className={`badge ${tone ?? ''}`}>{children}</span>;
 }
@@ -225,9 +247,16 @@ export function PasswordInput({ value, onChange, autoComplete, id }: { value: st
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const stack: symbol[] = [];
 
+/*
+ * Where dialogs are drawn. By default at the end of the page; a public form provides an element inside its branded
+ * wrapper, so its dialogs take the project's colours, button shapes and font rather than the platform's.
+ */
+export const DialogHost = createContext<HTMLElement | null>(null);
+
 /* A dialog: focus moves in and back, Tab stays inside, Escape closes the top one. */
 export function Modal({ title, children, onClose, wide, actions }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; actions?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const host = useContext(DialogHost);
   const titleId = useId();
   const close = useRef(onClose);
   close.current = onClose;
@@ -277,7 +306,7 @@ export function Modal({ title, children, onClose, wide, actions }: { title: stri
         {actions ? <div className="modal-actions">{actions}</div> : null}
       </div>
     </div>,
-    document.body,
+    host ?? document.body,
   );
 }
 
@@ -338,6 +367,73 @@ export function Confirm({
         <ErrorBox error={error} />
       </div>
     </Modal>
+  );
+}
+
+export interface ConfirmRequest {
+  title: string;
+  body: ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  /* Runs when confirmed; an error it throws is shown in the dialog, which then stays open. */
+  run: () => Promise<void> | void;
+}
+
+/*
+ * An "Are you sure?" dialog to open from any handler: `ask({ title, body, run })`, with `dialog` rendered once in the
+ * component. Replaces the browser's window.confirm, which cannot be styled, shows no progress and loses the error.
+ */
+export function useConfirm(): [ask: (request: ConfirmRequest) => void, dialog: ReactNode] {
+  const [request, setRequest] = useState<ConfirmRequest | null>(null);
+  const dialog = request ? (
+    <Confirm
+      title={request.title}
+      confirmLabel={request.confirmLabel}
+      cancelLabel={request.cancelLabel}
+      danger={request.danger}
+      onConfirm={async () => {
+        await request.run();
+      }}
+      onClose={() => setRequest(null)}
+    >
+      {request.body}
+    </Confirm>
+  ) : null;
+  return [setRequest, dialog];
+}
+
+/* Sign out, after a confirmation: one stray click must not end a session (and lose what is not saved). */
+export function SignOutButton({
+  onSignOut,
+  className = 'btn sm',
+  children = 'You will need to sign in again to continue.',
+}: {
+  onSignOut: () => Promise<void> | void;
+  className?: string;
+  /* What signing out means here. */
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)}>
+        Sign out
+      </button>
+      {open ? (
+        <Confirm
+          title="Sign out"
+          confirmLabel="Sign out"
+          cancelLabel="Stay signed in"
+          onConfirm={async () => {
+            await onSignOut();
+          }}
+          onClose={() => setOpen(false)}
+        >
+          {children}
+        </Confirm>
+      ) : null}
+    </>
   );
 }
 

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { assetUrl } from '../api';
 import { DragGrip, moved, useDragSort } from '../components/DragSort';
-import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, Spinner, fmtDate, useAsync, useToast, timeZones } from '../components/ui';
+import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, Spinner, fmtDate, useAsync, useConfirm, useToast, timeZones } from '../components/ui';
 import { FONT_NAME } from '../components/fonts';
 import type { Branding } from '../public/look';
 import { AppearanceEditor, FormLookPreview } from './Appearance';
@@ -32,6 +32,20 @@ export function MastersPage() {
   const lists = useAsync(async () => (await sapi<MasterList[]>('/manage/masters')).data, []);
   const [editing, setEditing] = useState<MasterList | 'new' | null>(null);
   const [del, setDel] = useState<MasterList | null>(null);
+  const [ask, askDialog] = useConfirm();
+  const toggle = (l: MasterList) =>
+    ask({
+      title: l.is_active ? 'Deactivate list' : 'Activate list',
+      confirmLabel: l.is_active ? 'Deactivate' : 'Activate',
+      danger: l.is_active,
+      body: l.is_active
+        ? `Fields that take their choices from “${l.name}” stop offering any of its items to new answers. Answers already given keep their labels.`
+        : `Fields that take their choices from “${l.name}” offer its active items again.`,
+      run: async () => {
+        await sapi(`/manage/masters/${l.id}`, { method: 'PATCH', body: { isActive: !l.is_active } });
+        lists.reload();
+      },
+    });
   return (
     <>
       <PageHead title="Master data" sub="Lists that forms take their choices from: technologies, qualifications, colleges, locations, documents… Lists can have a parent list (State → District)." actions={s.can('masters.create') ? <button className="btn primary" onClick={() => setEditing('new')}>New list</button> : null} />
@@ -50,7 +64,7 @@ export function MastersPage() {
                   <td>
                     <div className="row">
                       {s.can('masters.edit') ? <button className="btn sm" onClick={() => setEditing(l)}>Edit</button> : null}
-                      {s.can('masters.edit') ? <button className="btn sm" onClick={async () => { await sapi(`/manage/masters/${l.id}`, { method: 'PATCH', body: { isActive: !l.is_active } }); lists.reload(); }}>{l.is_active ? 'Deactivate' : 'Activate'}</button> : null}
+                      {s.can('masters.edit') ? <button className="btn sm" onClick={() => toggle(l)}>{l.is_active ? 'Deactivate' : 'Activate'}</button> : null}
                       {s.can('masters.delete') ? <button className="btn sm danger" onClick={() => setDel(l)}>Delete</button> : null}
                     </div>
                   </td>
@@ -62,6 +76,7 @@ export function MastersPage() {
       )}
       {editing ? <ListDialog list={editing === 'new' ? null : editing} lists={lists.data ?? []} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); lists.reload(); }} /> : null}
       {del ? <Confirm title="Delete list" danger confirmLabel="Delete" onClose={() => setDel(null)} onConfirm={async () => { await sapi(`/manage/masters/${del.id}`, { method: 'DELETE' }); lists.reload(); }}>Delete “{del.name}”? A list that has items, child lists or form fields using it cannot be deleted — deactivate it instead.</Confirm> : null}
+      {askDialog}
     </>
   );
 }
@@ -113,6 +128,20 @@ export function MasterListPage() {
   const [del, setDel] = useState<Item | null>(null);
   const [edit, setEdit] = useState<Item | null>(null);
   const [moveError, setMoveError] = useState<unknown>(null);
+  const [ask, askDialog] = useConfirm();
+  const toggle = (it: Item) =>
+    ask({
+      title: it.is_active ? 'Deactivate item' : 'Activate item',
+      confirmLabel: it.is_active ? 'Deactivate' : 'Activate',
+      danger: it.is_active,
+      body: it.is_active
+        ? `“${it.label}” is no longer offered as a choice for new answers. Answers that already use it keep showing its label.`
+        : `“${it.label}” is offered as a choice again.`,
+      run: async () => {
+        await sapi(`/manage/masters/${id}/items/${it.id}`, { method: 'PATCH', body: { isActive: !it.is_active } });
+        items.reload();
+      },
+    });
   /* Drag and drop puts an item just before or after another; the server renumbers the list (search and pages included). */
   const canOrder = s.can('masters.edit');
   const itemDrag = useDragSort((from, to) => {
@@ -149,7 +178,7 @@ export function MasterListPage() {
                     <td>
                       <div className="row">
                         {s.can('masters.edit') ? <button className="btn sm" onClick={() => setEdit(it)}>Edit</button> : null}
-                        {s.can('masters.edit') ? <button className="btn sm" onClick={async () => { await sapi(`/manage/masters/${id}/items/${it.id}`, { method: 'PATCH', body: { isActive: !it.is_active } }); items.reload(); }}>{it.is_active ? 'Deactivate' : 'Activate'}</button> : null}
+                        {s.can('masters.edit') ? <button className="btn sm" onClick={() => toggle(it)}>{it.is_active ? 'Deactivate' : 'Activate'}</button> : null}
                         {s.can('masters.delete') ? <button className="btn sm danger" onClick={() => setDel(it)}>Delete</button> : null}
                       </div>
                     </td>
@@ -164,6 +193,7 @@ export function MasterListPage() {
       {adding || edit ? <ItemDialog listId={id} item={edit} parents={parentItems.data ?? []} hasParent={!!list.parent_list_id} onClose={() => { setAdding(false); setEdit(null); }} onSaved={() => { setAdding(false); setEdit(null); items.reload(); lists.reload(); }} /> : null}
       {bulk ? <BulkDialog listId={id} hasParent={!!list.parent_list_id} onClose={() => setBulk(false)} onDone={(n) => { setBulk(false); toast(`${n} item(s) added`); items.reload(); lists.reload(); }} /> : null}
       {del ? <Confirm title="Delete item" danger confirmLabel="Delete" onClose={() => setDel(null)} onConfirm={async () => { await sapi(`/manage/masters/${id}/items/${del.id}`, { method: 'DELETE' }); items.reload(); lists.reload(); }}>Delete “{del.label}”? An item that applications, conditional rules or child items refer to cannot be deleted — deactivate it instead: it stays readable in earlier answers.</Confirm> : null}
+      {askDialog}
     </>
   );
 }
@@ -302,7 +332,7 @@ export function BrandingPage() {
           <Card title="Colours and font">
             <div className="grid3">
               {COLORS.map(([k, l]) => (
-                <Field key={k} label={l}><div className="row"><input type="color" value={bs(k) || '#b5551c'} disabled={!editable} onChange={(e) => setB({ ...b, [k]: e.target.value })} aria-label={`${l} colour`} /><input className="inp mono" style={{ flex: '1 1 80px', minWidth: 0, maxWidth: 130 }} value={bs(k)} disabled={!editable} onChange={(e) => setB({ ...b, [k]: e.target.value })} placeholder="#rrggbb" /></div></Field>
+                <Field key={k} label={l}><div className="row"><input type="color" value={bs(k) || '#4f46e5'} disabled={!editable} onChange={(e) => setB({ ...b, [k]: e.target.value })} aria-label={`${l} colour`} /><input className="inp mono" style={{ flex: '1 1 80px', minWidth: 0, maxWidth: 130 }} value={bs(k)} disabled={!editable} onChange={(e) => setB({ ...b, [k]: e.target.value })} placeholder="#rrggbb" /></div></Field>
               ))}
               <Field label="Font" hint="The same on every page of the platform"><input className="inp" value={FONT_NAME} readOnly disabled aria-readonly="true" /></Field>
             </div>
@@ -341,6 +371,7 @@ export function DashboardSettingsPage() {
   const data = useAsync(async () => (formId ? (await sapi<{ config: DashConfig; source: string; projectConfig: DashConfig; fields: ListField[]; systemColumns: { key: string; label: string }[] }>('/manage/dashboard-config', { query: { formId } })).data : null), [formId]);
   const [c, setC] = useState<DashConfig | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [ask, askDialog] = useConfirm();
   const columnDrag = useDragSort((from, to) => setC((x) => x && { ...x, columns: moved(x.columns, from, to) }));
   useEffect(() => {
     if (!data.data) return;
@@ -366,7 +397,26 @@ export function DashboardSettingsPage() {
               {canProject ? <option value="project">Project default (everyone)</option> : null}
               <option value="user">My own view</option>
             </select>
-            {scope === 'user' && data.data.source === 'user' ? <button className="btn" onClick={async () => { await sapi('/manage/dashboard-config', { method: 'PUT', body: { formId, scope: 'user', config: null } }); toast('Back to the project default'); data.reload(); }}>Reset mine</button> : null}
+            {scope === 'user' && data.data.source === 'user' ? (
+              <button
+                className="btn"
+                onClick={() =>
+                  ask({
+                    title: 'Reset my view',
+                    confirmLabel: 'Reset',
+                    danger: true,
+                    body: 'Your own columns, sorting, filters, cards and charts for this form are removed, and you see the project default again.',
+                    run: async () => {
+                      await sapi('/manage/dashboard-config', { method: 'PUT', body: { formId, scope: 'user', config: null } });
+                      toast('Back to the project default');
+                      data.reload();
+                    },
+                  })
+                }
+              >
+                Reset mine
+              </button>
+            ) : null}
             <button className="btn primary" onClick={async () => { setError(null); try { await sapi('/manage/dashboard-config', { method: 'PUT', body: { formId, scope, config: c } }); toast('Saved'); data.reload(); } catch (e) { setError(e); } }}>Save</button>
           </>
         }
@@ -428,6 +478,7 @@ export function DashboardSettingsPage() {
           <FilterEditor value={c.filters} onChange={(filters) => setC({ ...c, filters })} candidates={filterCandidates(data.data.fields, data.data.systemColumns)} />
         </Card>
       </div>
+      {askDialog}
     </>
   );
 }
@@ -555,6 +606,7 @@ export function SettingsPage() {
   const [v, setV] = useState<{ name: string; description: string; timezone: string; slug: string; statuses: string; email: string; phone: string; address: string; website: string } | null>(null);
   const [qr, setQr] = useState('');
   const [error, setError] = useState<unknown>(null);
+  const [ask, askDialog] = useConfirm();
   useEffect(() => {
     if (data.data)
       setV({
@@ -587,7 +639,26 @@ export function SettingsPage() {
               <Field label="Description"><textarea className="inp" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>
               <Field label="Time zone"><select className="inp" value={v.timezone} onChange={(e) => setV({ ...v, timezone: e.target.value })}>{timeZones(v.timezone).map((z) => <option key={z}>{z}</option>)}</select></Field>
               <Field label="Default form (shown at the project's own address)">
-                <select className="inp" value={data.data.default_form_id ?? ''} onChange={async (e) => { if (!e.target.value) return; try { await sapi(`/manage/forms/${e.target.value}/default`, { method: 'POST' }); toast('Default form changed'); data.reload(); } catch (err) { setError(err); } }}>
+                <select
+                  className="inp"
+                  value={data.data.default_form_id ?? ''}
+                  onChange={(e) => {
+                    const next = forms.data?.find((f) => f.id === e.target.value);
+                    if (!next) return;
+                    const current = forms.data?.find((f) => f.id === data.data!.default_form_id);
+                    /* The select shows the saved default until this is confirmed. */
+                    ask({
+                      title: 'Change the default form',
+                      confirmLabel: 'Make it the default',
+                      body: `The project's own address /${data.data!.slug} will open “${next.name}”${current ? ` instead of “${current.name}”` : ''}. When the project website is switched on, visitors see the website there first.`,
+                      run: async () => {
+                        await sapi(`/manage/forms/${next.id}/default`, { method: 'POST' });
+                        toast('Default form changed');
+                        data.reload();
+                      },
+                    });
+                  }}
+                >
                   <option value="">—</option>
                   {forms.data?.filter((f) => f.state !== 'ARCHIVED').map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
@@ -626,6 +697,7 @@ export function SettingsPage() {
           <dt>Storage</dt><dd>{(data.data.storage_bytes / 1024 / 1024).toFixed(1)} MB used{data.data.max_storage_mb ? ` of ${data.data.max_storage_mb} MB` : ''}</dd>
         </dl>
       </Card>
+      {askDialog}
     </>
   );
 }

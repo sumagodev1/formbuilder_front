@@ -85,7 +85,7 @@ export function AppearanceEditor({ value, onChange, inherit, disabled }: { value
         ).map(([k, l]) => (
           <Field key={k} label={l}>
             <div className="row">
-              <input type="color" value={str(k) || (k === 'headerTextColor' ? '#ffffff' : '#3a2a1d')} onChange={(e) => set(k, e.target.value)} aria-label={l} />
+              <input type="color" value={str(k) || (k === 'headerTextColor' ? '#ffffff' : '#0f172a')} onChange={(e) => set(k, e.target.value)} aria-label={l} />
               <input className="inp mono" style={{ flex: '1 1 80px', minWidth: 0, maxWidth: 130 }} value={str(k)} placeholder="default" maxLength={7} onChange={(e) => (/^#[0-9a-fA-F]{6}$/.test(e.target.value) || !e.target.value ? set(k, e.target.value) : undefined)} />
             </div>
           </Field>

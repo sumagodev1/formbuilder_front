@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { daysLeftText } from '../components/plan-ui';
-import { fmtDate, useToast } from '../components/ui';
+import { BrandMark, fmtDate, SignOutButton, UserChip, useToast } from '../components/ui';
 import { featureIncluded } from '../engine';
 import { usePlatformInfo } from '../platform';
 import { useStaff, type ProjectContext } from './session';
@@ -78,10 +78,11 @@ export function WorkspaceLayout() {
     <div className="shell">
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Workspace">
         <div className="brand">
-          {brand.name}
+          <BrandMark name={brand.name} />
+          <span className="brand-name">{brand.name}</span>
         </div>
         <div className="project-switch">
-          <div className="small" style={{ color: '#e6b98e' }}>Project</div>
+          <div className="ps-label">Project</div>
           {s.projects.length > 1 ? (
             <select
               aria-label="Switch project"
@@ -102,9 +103,9 @@ export function WorkspaceLayout() {
               ))}
             </select>
           ) : (
-            <div style={{ color: '#fff', fontWeight: 600 }}>{ctx.project.name}</div>
+            <div className="ps-name">{ctx.project.name}</div>
           )}
-          <div className="small" style={{ color: '#e6b98e', marginTop: 4 }}>{ctx.roles.map((r) => r.name).join(', ')}</div>
+          <div className="small ps-roles">{ctx.roles.map((r) => r.name).join(', ')}</div>
         </div>
         {SECTIONS.map((sec) => {
           const items = sec.items.filter(visible);
@@ -121,29 +122,29 @@ export function WorkspaceLayout() {
           );
         })}
       </aside>
+      {open ? <div className="sidebar-backdrop" onClick={() => setOpen(false)} aria-hidden="true" /> : null}
       <div className="main">
         <header className="topbar">
           <div className="row">
             <button className="btn sm menu-toggle" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Menu">
               ☰
             </button>
-            <strong>{ctx.project.name}</strong>
+            <strong className="topbar-title">{ctx.project.name}</strong>
             <span className="badge">{ctx.project.code}</span>
           </div>
           <div className="row">
-            <span className="small muted">{ctx.user.email}</span>
+            <UserChip name={ctx.user.name} email={ctx.user.email} />
             <NavLink to="/manage/profile" className="btn sm ghost">
               Profile
             </NavLink>
-            <button
-              className="btn sm"
-              onClick={async () => {
+            <SignOutButton
+              onSignOut={async () => {
                 await s.logout();
                 navigate('/manage/login');
               }}
             >
-              Sign out
-            </button>
+              You will need to sign in again to use the workspace. Anything you have not saved will be lost.
+            </SignOutButton>
           </div>
         </header>
         <div className="content" key={s.generation}>

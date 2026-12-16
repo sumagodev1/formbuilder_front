@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, PasswordInput, Spinner, fmtDate, useAsync, useToast } from '../components/ui';
+import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, PasswordInput, Spinner, fmtDate, useAsync, useConfirm, useToast } from '../components/ui';
 import { Card } from './Layout';
 import { PERMISSION_GROUPS, sapi, useForms } from './common';
 import type { ListField } from './Applications';
@@ -37,6 +37,18 @@ export function UsersPage() {
   const [editing, setEditing] = useState<Member | null>(null);
   const [confirm, setConfirm] = useState<{ m: Member; action: 'deactivate' | 'activate' | 'remove' } | null>(null);
   const [link, setLink] = useState<string | null>(null);
+  const [ask, askDialog] = useConfirm();
+  const resend = (m: Member) =>
+    ask({
+      title: 'Send the invitation again',
+      confirmLabel: 'Send again',
+      body: `A new invitation goes to ${m.email}. The link of the previous invitation stops working.`,
+      run: async () => {
+        const r = await sapi<{ inviteUrl: string | null }>(`/manage/members/${m.membership_id}/resend`, { method: 'POST' });
+        if (r.data.inviteUrl) setLink(r.data.inviteUrl);
+        toast('Invitation sent again');
+      },
+    });
   return (
     <>
       <PageHead title="Users" sub="Members of this project. One person has one account for every project; removing them here does not affect their other projects." actions={s.can('users.invite') ? <button className="btn primary" onClick={() => setInviting(true)}>Invite member</button> : null} />
@@ -58,7 +70,7 @@ export function UsersPage() {
                   <td>
                     <div className="row">
                       {s.can('users.edit') ? <button className="btn sm" onClick={() => setEditing(m)}>Roles</button> : null}
-                      {s.can('users.invite') && m.user_status === 'INVITED' ? <button className="btn sm" onClick={async () => { try { const r = await sapi<{ inviteUrl: string | null }>(`/manage/members/${m.membership_id}/resend`, { method: 'POST' }); if (r.data.inviteUrl) setLink(r.data.inviteUrl); toast('Invitation sent again'); } catch (e) { toast(e instanceof Error ? e.message : 'Failed', 'error'); } }}>Resend invite</button> : null}
+                      {s.can('users.invite') && m.user_status === 'INVITED' ? <button className="btn sm" onClick={() => resend(m)}>Resend invite</button> : null}
                       {s.can('users.deactivate') && m.membership_id !== s.context?.membershipId ? <button className="btn sm" onClick={() => setConfirm({ m, action: m.status === 'ACTIVE' ? 'deactivate' : 'activate' })}>{m.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}</button> : null}
                       {s.can('users.remove') && m.membership_id !== s.context?.membershipId ? <button className="btn sm danger" onClick={() => setConfirm({ m, action: 'remove' })}>Remove</button> : null}
                     </div>
@@ -86,6 +98,7 @@ export function UsersPage() {
           {confirm.action === 'remove' ? `${confirm.m.name} loses access to this project. Their account and other projects stay.` : confirm.action === 'deactivate' ? `${confirm.m.name} is signed out of this project at once and cannot use it until reactivated.` : `${confirm.m.name} can use this project again.`}
         </Confirm>
       ) : null}
+      {askDialog}
     </>
   );
 }

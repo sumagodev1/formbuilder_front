@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { usePlatformInfo } from '../platform';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError, keys } from '../api';
-import { ErrorBox, Field, Notice, PasswordInput, Spinner } from '../components/ui';
+import { BrandMark, ErrorBox, Field, Notice, PasswordInput, SignOutButton, Spinner } from '../components/ui';
 import { useStaff } from './session';
 
 /* The common sign-in of every project administrator and staff member, and the account pages around it. */
@@ -13,7 +13,8 @@ export function AuthFrame({ title, sub, children, footer }: { title: string; sub
     <div className="auth-page">
       <div className="auth-card">
         <div className="card">
-          <div className="row mb">
+          <div className="auth-brand">
+            <BrandMark name={info.name} />
             <strong>{info.name}</strong>
           </div>
           <h1>{title}</h1>
@@ -99,7 +100,7 @@ export function SelectProjectPage() {
   if (!s.user) return <Navigate to="/manage/login" replace />;
   if (s.user.mustChangePassword) return <Navigate to="/manage/change-password" replace />;
   return (
-    <AuthFrame title="Choose a project" sub={`Signed in as ${s.user.email}`} footer={<button className="link" onClick={() => void s.logout().then(() => navigate('/manage/login'))}>Sign out</button>}>
+    <AuthFrame title="Choose a project" sub={`Signed in as ${s.user.email}`} footer={<SignOutButton className="link" onSignOut={async () => { await s.logout(); navigate('/manage/login'); }}>You will need to sign in again to choose a project.</SignOutButton>}>
       {s.projects.length === 0 ? <Notice tone="warn">You have no access to an active project. Contact your administrator.</Notice> : null}
       <div className="stack">
         {s.projects.map((p) => (

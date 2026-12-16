@@ -1,13 +1,14 @@
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
-import { Spinner, ToastProvider } from './components/ui';
+import { BrandMark, Spinner, ToastProvider } from './components/ui';
 import ApplicationsPage, { ApplicationDetailPage } from './manage/Applications';
 import { AcceptInvitePage, ChangePasswordPage, ForgotPasswordPage, LoginPage, ResetPasswordPage, SelectProjectPage } from './manage/AuthPages';
 import DashboardPage from './manage/Dashboard';
 import { BrandingPage, DashboardSettingsPage, MasterListPage, MastersPage, NotificationsPage, SettingsPage } from './manage/Data';
 import FormsPage, { FormDetailPage } from './manage/Forms';
 import SchedulingPage from './manage/Scheduling';
-import { ActivityPage, ExportsPage, ProgressPage, ReportsPage } from './manage/Insights';
+import { ExportsPage, ProgressPage, ReportsPage } from './manage/Insights';
+import { ActivityPage } from './manage/Activity';
 import { firstPage, WorkspaceLayout } from './manage/Layout';
 import { RolesPage, UsersPage } from './manage/People';
 import { RequireStaff, StaffProvider, useStaff } from './manage/session';
@@ -104,9 +105,12 @@ export default function App() {
 function Landing() {
   const info = usePlatformInfo();
   return (
-    <div style={{ minHeight: '100vh', background: 'radial-gradient(circle at 15% 0%, var(--primary-100) 0, transparent 45%), var(--page-bg)' }}>
-      <header className="topbar" style={{ position: 'static' }}>
-        <strong>{info.name}</strong>
+    <div className="landing">
+      <header className="topbar landing-nav">
+        <div className="row">
+          <BrandMark name={info.name} />
+          <strong className="topbar-title">{info.name}</strong>
+        </div>
         <div className="row">
           <Link className="btn" to="/manage/login">Staff sign-in</Link>
         </div>
@@ -124,12 +128,13 @@ function Landing() {
           ['Your own public address', 'Every project and form is reachable at a clean path such as /internshipprogram or /internshipprogram/feedback.'],
           ['Schedules and caps', 'Opening and closing times in your time zone, pause and maintenance messages, targets and hard caps.'],
           ['Secure by design', 'Strict project isolation, custom roles with field-level access, masked sensitive data and a full activity log.'],
-          ['Live dashboards', 'Configurable columns, filters, cards and charts from real data, with CSV and Excel exports.'],
+          ['Live dashboards', 'Configurable columns, filters, cards and charts from real data, with Excel, PDF and CSV exports.'],
           ['Candidate friendly', 'Autosave, resume later, file uploads, progress tracking and an acknowledgement on submission.'],
-        ].map(([t, d]) => (
+        ].map(([t, d], i) => (
           <div key={t} className="card">
+            <span className="feature-icon" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
             <h3>{t}</h3>
-            <p className="muted mt">{d}</p>
+            <p className="muted" style={{ margin: '8px 0 0' }}>{d}</p>
           </div>
         ))}
       </section>

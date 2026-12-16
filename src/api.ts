@@ -115,6 +115,44 @@ export async function api<T>(path: string, opts: Options = {}): Promise<{ data: 
   return { data: json?.data as T, meta: json?.meta, message: json?.message ?? '' };
 }
 
+/* Downloads a file the API answers directly (an authenticated GET), under the name the server gives it. */
+export async function downloadFile(path: string, opts: Pick<Options, 'auth' | 'query'> = {}): Promise<void> {
+  const headers: Record<string, string> = {};
+  const token = opts.auth ? saved.get(opts.auth) : null;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const qs = opts.query
+    ? new URLSearchParams(
+        Object.entries(opts.query)
+          .filter(([, v]) => v !== undefined && v !== null && v !== '')
+          .map(([k, v]) => [k, String(v)]),
+      ).toString()
+    : '';
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}${qs ? `?${qs}` : ''}`, { headers });
+  } catch {
+    throw new ApiError('Could not reach the server. Check your connection and try again.', 0, 'NETWORK');
+  }
+  if (!res.ok) {
+    const json = (await res.json().catch(() => null)) as { message?: string; error?: { code?: string; details?: FieldError[] } } | null;
+    if (res.status === 401 && opts.auth && token) {
+      saved.clear(opts.auth);
+      unauthorized.get(opts.auth)?.();
+    }
+    throw new ApiError(json?.message ?? `Request failed (${res.status})`, res.status, json?.error?.code, json?.error?.details ?? []);
+  }
+  const blob = await res.blob();
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'download';
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 30_000);
+}
+
 /* Opens a short-lived file link (the API answers { url }) in a new tab; the tab is opened at once (popup rules). */
 export async function openLink(getUrl: () => Promise<string>): Promise<void> {
   const tab = window.open('', '_blank');
