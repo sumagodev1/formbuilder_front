@@ -68,6 +68,7 @@ const SETTINGS_FIELDS: Record<string, string> = {
   primaryColor: 'Main colour',
   accentColor: 'Accent colour',
   sidebarColor: 'Sidebar colour',
+  consoleTheme: 'Console theme',
   supportEmail: 'Support e-mail',
   supportPhone: 'Support phone',
   landingHeadline: 'Landing page headline',

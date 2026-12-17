@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api, keys, type Options } from '../../api';
 import { BrandMark, Confirm, DialogHost, ErrorBox, Spinner, initialOf } from '../../components/ui';
-import { usePlatformInfo } from '../../platform';
+import { isLightColour, usePlatformInfo } from '../../platform';
 import { personOf } from '../../components/activity';
 import { describeActivity, type ActivityRow } from '../Activity';
 import { usePlatform } from '../SuperAdmin';
@@ -220,6 +220,8 @@ export function ConsoleLayout() {
   }, []);
 
   if (p.loading) return <Spinner />;
+  /* Platform settings choose the sidebar: white, or in the sidebar colour (with dark text when that colour is light). */
+  const coloured = brand.consoleTheme === 'COLOURED';
   if (!p.admin) return <Navigate to="/super-admin/login" replace />;
 
   const narrow = () => !!window.matchMedia?.('(max-width: 900px)').matches;
@@ -237,7 +239,7 @@ export function ConsoleLayout() {
   return (
     <DialogHost.Provider value={host}>
       <StatsCtx.Provider value={stats}>
-        <div className={`sa${rail ? ' is-rail' : ''}${drawer ? ' is-drawer' : ''}`}>
+        <div className={`sa${rail ? ' is-rail' : ''}${drawer ? ' is-drawer' : ''}${coloured ? ` is-coloured${isLightColour(brand.sidebarColor) ? ' is-ink-dark' : ''}` : ''}`}>
           <aside className="sa-side" aria-label="Super Admin">
             <Link className="sa-brand" to="/super-admin" title={brand.name}>
               <BrandMark name={brand.name} />

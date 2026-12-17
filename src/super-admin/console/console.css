@@ -235,6 +235,77 @@
   padding: 6px 0;
 }
 
+/*
+ * The coloured theme (Platform settings → Console theme): the sidebar in the platform's sidebar colour, like the
+ * project workspace. Text and icons are white on a dark colour and dark on a light one (is-ink-dark).
+ */
+.sa.is-coloured {
+  --side-ink: 255, 255, 255;
+}
+.sa.is-coloured.is-ink-dark {
+  --side-ink: 17, 24, 39;
+}
+.sa.is-coloured .sa-side {
+  background: linear-gradient(180deg, var(--brand-900) 0%, var(--brand-900) 45%, var(--brand-800) 100%);
+  border-right-color: rgba(var(--side-ink), 0.08);
+  color: rgba(var(--side-ink), 0.8);
+  scrollbar-color: rgba(var(--side-ink), 0.2) transparent;
+}
+.sa.is-coloured.is-ink-dark .sa-side {
+  background: var(--brand-900);
+}
+.sa.is-coloured .sa-nav {
+  scrollbar-color: rgba(var(--side-ink), 0.2) transparent;
+}
+.sa.is-coloured .sa-brand-txt strong,
+.sa.is-coloured .sa-account-txt strong {
+  color: rgb(var(--side-ink));
+}
+.sa.is-coloured .sa-brand-txt small,
+.sa.is-coloured .sa-account-txt small,
+.sa.is-coloured .sa-account-chev {
+  color: rgba(var(--side-ink), 0.62);
+}
+.sa.is-coloured .sa-nav-title {
+  color: rgba(var(--side-ink), 0.48);
+}
+.sa.is-coloured.is-rail .sa-nav-title {
+  background: rgba(var(--side-ink), 0.14);
+}
+.sa.is-coloured .sa-nav-link {
+  color: rgba(var(--side-ink), 0.8);
+}
+.sa.is-coloured .sa-nav-link .sa-icon {
+  color: rgba(var(--side-ink), 0.62);
+}
+.sa.is-coloured .sa-nav-link:hover,
+.sa.is-coloured .sa-account-btn:hover,
+.sa.is-coloured .sa-account-btn[aria-expanded='true'] {
+  background: rgba(var(--side-ink), 0.08);
+  color: rgb(var(--side-ink));
+}
+.sa.is-coloured .sa-nav-link:hover .sa-icon {
+  color: rgb(var(--side-ink));
+}
+.sa.is-coloured .sa-nav-link.active {
+  background: rgba(var(--side-ink), 0.14);
+  color: rgb(var(--side-ink));
+  box-shadow: inset 3px 0 0 var(--secondary);
+}
+.sa.is-coloured .sa-nav-link.active .sa-icon {
+  color: rgb(var(--side-ink));
+}
+.sa.is-coloured .sa-side-foot {
+  border-top-color: rgba(var(--side-ink), 0.1);
+}
+.sa.is-coloured .sa-side .sa-avatar {
+  background: rgba(var(--side-ink), 0.14);
+  color: rgb(var(--side-ink));
+}
+.sa.is-coloured .sa-side :focus-visible {
+  outline-color: rgba(var(--side-ink), 0.9);
+}
+
 /* --------------------------------------------------------------------------------------------- account */
 .sa-account {
   position: relative;
@@ -309,6 +380,7 @@
 .sa-pop {
   position: absolute;
   z-index: 70;
+  color: var(--sa-text);
   background: var(--sa-surface);
   border: 1px solid var(--sa-line);
   border-radius: 12px;
@@ -1594,6 +1666,229 @@
 }
 .sa .switch[aria-checked='true'] .track {
   background: var(--sa-ok);
+}
+
+/* ---------------------------------------------------------------------- Platform settings: colours and theme */
+.theme-palettes,
+.theme-choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.theme-palettes legend,
+.theme-choice legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+.theme-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+}
+.theme-palette {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--sa-line);
+  border-radius: var(--sa-r-sm);
+  background: var(--sa-surface);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--sa-text-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+.theme-palette:hover {
+  border-color: #cfd3da;
+  background: #fafbfc;
+}
+.theme-palette[aria-pressed='true'] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--sa-text);
+  font-weight: 600;
+}
+.theme-swatches {
+  display: inline-flex;
+  flex: none;
+}
+.theme-swatches i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--sa-surface);
+  box-shadow: 0 0 0 1px rgba(16, 24, 40, 0.08);
+}
+.theme-swatches i + i {
+  margin-left: -6px;
+}
+.theme-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.theme-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--sa-line);
+  border-radius: 12px;
+  background: var(--sa-surface);
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.theme-option:hover {
+  border-color: #cfd3da;
+}
+.theme-option.is-on {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.theme-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.theme-option:has(input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.theme-thumb {
+  flex: none;
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  width: 76px;
+  height: 52px;
+  overflow: hidden;
+  border: 1px solid var(--sa-line);
+  border-radius: 8px;
+  background: var(--sa-bg);
+}
+.theme-thumb-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 4px;
+  background: #fff;
+  border-right: 1px solid var(--sa-line);
+}
+.theme-thumb-side i {
+  height: 4px;
+  border-radius: 2px;
+  background: #e5e7eb;
+}
+.theme-thumb-main {
+  padding: 8px 6px;
+}
+.theme-thumb-main i {
+  display: block;
+  width: 60%;
+  height: 7px;
+  margin-left: auto;
+  border-radius: 3px;
+}
+.theme-option-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.35;
+}
+.theme-option-txt strong {
+  font-size: 14px;
+}
+.theme-option-txt small {
+  font-size: 12.5px;
+  color: var(--sa-muted);
+}
+
+.console-preview {
+  display: grid;
+  grid-template-columns: minmax(110px, 40%) 1fr;
+  min-height: 170px;
+  overflow: hidden;
+  border: 1px solid var(--sa-line);
+  border-radius: 12px;
+  font-size: 12px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+.cp-side {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 8px;
+  background: #fff;
+  border-right: 1px solid var(--sa-line);
+  color: var(--sa-text-2);
+}
+.cp-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-weight: 700;
+  color: var(--sa-text);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cp-brand span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  color: #fff;
+  font-size: 10px;
+}
+.cp-item {
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+.cp-main {
+  display: flex;
+  flex-direction: column;
+  background: var(--sa-bg);
+}
+.cp-head {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--sa-line);
+  background: #fff;
+  color: var(--sa-muted);
+  font-size: 11px;
+}
+.cp-body {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+}
+.cp-body strong {
+  font-size: 12.5px;
+}
+.cp-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: #fff;
+  font-weight: 600;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.cp-card {
+  height: 34px;
+  border: 1px solid var(--sa-line);
+  border-radius: 8px;
+  background: #fff;
 }
 
 /* Dialogs open inside the console (DialogHost), so they take its look too. */

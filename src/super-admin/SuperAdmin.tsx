@@ -4,7 +4,7 @@ import { api, ApiError, keys, onUnauthorized, saved, type Options } from '../api
 import { check, emailProblem, nameProblem, passwordProblem, phoneProblem } from '../components/checks';
 import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, PasswordInput, Spinner, fmtBytes, fmtDate, useAsync, useConfirm, useToast, timeZones } from '../components/ui';
 import { AuthFrame } from '../manage/AuthPages';
-import { mixColour, PLATFORM_DEFAULTS, usePlatformInfo, useReloadPlatformInfo } from '../platform';
+import { contrast, isLightColour, mixColour, PALETTES, PLATFORM_DEFAULTS, usePlatformInfo, useReloadPlatformInfo } from '../platform';
 import type { Subscription } from '../components/plan-ui';
 import { planStatusLabel } from '../engine';
 import { ProjectAvatar } from './console/ProjectAvatar';
@@ -674,8 +674,8 @@ export function PlatformSettingsPage() {
     setV(Object.fromEntries(Object.entries(info).map(([k, x]) => [k, x ?? ''])) as Record<string, string>);
   }, [info]);
   const set = (k: string, x: string) => setV((o) => ({ ...o, [k]: x }));
-  const colour = (k: 'primaryColor' | 'accentColor' | 'sidebarColor', label: string) => (
-    <Field label={label} error={fields[k]}>
+  const colour = (k: 'primaryColor' | 'accentColor' | 'sidebarColor', label: string, hint?: string) => (
+    <Field label={label} error={fields[k]} hint={hint}>
       <div className="row">
         <input type="color" value={/^#[0-9a-f]{6}$/i.test(v[k] ?? '') ? v[k] : PLATFORM_DEFAULTS[k]} onChange={(e) => set(k, e.target.value)} aria-label={label} />
         <input className="inp mono" style={{ width: 110 }} value={v[k] ?? ''} maxLength={7} onChange={(e) => set(k, e.target.value)} />
@@ -684,6 +684,11 @@ export function PlatformSettingsPage() {
   );
   const valid = (k: 'primaryColor' | 'accentColor' | 'sidebarColor') => (/^#[0-9a-f]{6}$/i.test(v[k] ?? '') ? v[k]! : PLATFORM_DEFAULTS[k]);
   const preview = { primary: valid('primaryColor'), accent: valid('accentColor'), sidebar: valid('sidebarColor') };
+  const theme = v.consoleTheme === 'COLOURED' ? 'COLOURED' : 'LIGHT';
+  /* White text on buttons and active items must stay readable (WCAG AA asks for 4.5:1). */
+  const buttonContrast = contrast(preview.primary, '#ffffff');
+  const sameColour = (a: string | undefined, b: string) => (a ?? '').toLowerCase() === b.toLowerCase();
+  const palette = PALETTES.find((x) => sameColour(v.primaryColor, x.primaryColor) && sameColour(v.accentColor, x.accentColor) && sameColour(v.sidebarColor, x.sidebarColor));
   return (
     <>
       <PageHead
@@ -707,6 +712,7 @@ export function PlatformSettingsPage() {
                     primaryColor: v.primaryColor,
                     accentColor: v.accentColor,
                     sidebarColor: v.sidebarColor,
+                    consoleTheme: theme,
                     supportEmail: v.supportEmail || null,
                     supportPhone: v.supportPhone || null,
                     landingHeadline: v.landingHeadline || null,
@@ -742,15 +748,79 @@ export function PlatformSettingsPage() {
             </div>
           </div>
           <div className="card stack">
-            <h2>Colours of the workspace and console</h2>
+            <div>
+              <h2>Colours and theme</h2>
+              <p className="muted small" style={{ margin: '4px 0 0' }}>
+                Used by the Super Admin console and every project workspace. Public forms and project websites keep their project&apos;s own branding.
+              </p>
+            </div>
+            <fieldset className="theme-palettes">
+              <legend className="label">Ready-made palettes</legend>
+              <div className="theme-palette-grid">
+                {PALETTES.map((x) => (
+                  <button
+                    key={x.name}
+                    type="button"
+                    className="theme-palette"
+                    aria-pressed={palette?.name === x.name}
+                    onClick={() => setV((o) => ({ ...o, primaryColor: x.primaryColor, accentColor: x.accentColor, sidebarColor: x.sidebarColor }))}
+                  >
+                    <span className="theme-swatches" aria-hidden="true">
+                      <i style={{ background: x.sidebarColor }} />
+                      <i style={{ background: x.primaryColor }} />
+                      <i style={{ background: x.accentColor }} />
+                    </span>
+                    {x.name}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
             <div className="grid3">
               {colour('primaryColor', 'Main colour (buttons, active items)')}
               {colour('accentColor', 'Accent colour (lines, highlights)')}
-              {colour('sidebarColor', 'Sidebar colour (project workspace)')}
+              {colour('sidebarColor', 'Sidebar colour', 'The project workspace sidebar, and the console sidebar in the coloured theme')}
             </div>
+            {buttonContrast < 4.5 ? (
+              <Notice tone="warn">
+                White text on this main colour is hard to read (contrast {buttonContrast.toFixed(1)}:1; at least 4.5:1 is recommended). Choose a darker main colour.
+              </Notice>
+            ) : null}
+            <fieldset className="theme-choice">
+              <legend className="label">Super Admin console theme</legend>
+              <div className="theme-choice-grid">
+                {(
+                  [
+                    ['LIGHT', 'Light', 'A white sidebar; the active section in the main colour.'],
+                    ['COLOURED', 'Coloured', 'The sidebar in the sidebar colour, like the project workspace.'],
+                  ] as const
+                ).map(([value, title, text]) => (
+                  <label key={value} className={`theme-option${theme === value ? ' is-on' : ''}`}>
+                    <input type="radio" name="consoleTheme" value={value} checked={theme === value} onChange={() => set('consoleTheme', value)} />
+                    <span className="theme-thumb" aria-hidden="true">
+                      <span className="theme-thumb-side" style={value === 'COLOURED' ? { background: preview.sidebar } : undefined}>
+                        <i style={{ background: value === 'COLOURED' ? (isLightColour(preview.sidebar) ? '#111827' : '#ffffff') : preview.primary, opacity: value === 'COLOURED' ? 0.35 : 1 }} />
+                        <i />
+                        <i />
+                      </span>
+                      <span className="theme-thumb-main">
+                        <i style={{ background: preview.primary }} />
+                      </span>
+                    </span>
+                    <span className="theme-option-txt">
+                      <strong>{title}</strong>
+                      <small>{text}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div className="row">
-              <button type="button" className="btn sm" onClick={() => setV((o) => ({ ...o, primaryColor: PLATFORM_DEFAULTS.primaryColor, accentColor: PLATFORM_DEFAULTS.accentColor, sidebarColor: PLATFORM_DEFAULTS.sidebarColor }))}>
-                Back to the default palette
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => setV((o) => ({ ...o, primaryColor: PLATFORM_DEFAULTS.primaryColor, accentColor: PLATFORM_DEFAULTS.accentColor, sidebarColor: PLATFORM_DEFAULTS.sidebarColor, consoleTheme: PLATFORM_DEFAULTS.consoleTheme }))}
+              >
+                Back to the default colours and theme
               </button>
             </div>
           </div>
@@ -777,6 +847,9 @@ export function PlatformSettingsPage() {
         </div>
         <div className="card" style={{ gridColumn: 'span 2', position: 'sticky', top: 70 }}>
           <h2 className="mb">Preview</h2>
+          <p className="label" style={{ margin: '0 0 8px' }}>Super Admin console</p>
+          <ConsolePreview name={v.name || PLATFORM_DEFAULTS.name} primary={preview.primary} accent={preview.accent} sidebar={preview.sidebar} coloured={theme === 'COLOURED'} />
+          <p className="label" style={{ margin: '16px 0 8px' }}>Project workspace</p>
           <div className="platform-preview">
             <div className="pp-side" style={{ background: `linear-gradient(180deg, ${preview.sidebar}, ${mixColour(preview.sidebar, preview.primary, 0.55)})` }}>
               <div className="pp-brand">
@@ -802,4 +875,38 @@ export function PlatformSettingsPage() {
 }
 
 /* The settings fields that show their own errors. */
-const SETTINGS_FIELDS = ['name', 'tagline', 'primaryColor', 'accentColor', 'sidebarColor', 'supportEmail', 'supportPhone', 'landingHeadline', 'landingText', 'loginNote'];
+/* The console as the settings on the page would make it, before they are saved. */
+function ConsolePreview({ name, primary, accent, sidebar, coloured }: { name: string; primary: string; accent: string; sidebar: string; coloured: boolean }) {
+  const ink = isLightColour(sidebar) ? '17, 24, 39' : '255, 255, 255';
+  return (
+    <div className="console-preview">
+      <div className="cp-side" style={coloured ? { background: sidebar, color: `rgba(${ink}, 0.78)` } : undefined}>
+        <div className="cp-brand" style={coloured ? { color: `rgb(${ink})` } : undefined}>
+          <span style={{ background: `linear-gradient(135deg, ${primary}, ${accent})` }}>{(name.trim().charAt(0) || 'F').toUpperCase()}</span>
+          {name}
+        </div>
+        <div
+          className="cp-item"
+          style={coloured ? { background: `rgba(${ink}, 0.14)`, color: `rgb(${ink})`, boxShadow: `inset 3px 0 0 ${accent}` } : { background: mixColour(primary, '#ffffff', 0.91), color: primary }}
+        >
+          Dashboard
+        </div>
+        <div className="cp-item">Projects</div>
+        <div className="cp-item">People</div>
+      </div>
+      <div className="cp-main">
+        <div className="cp-head">Platform / Dashboard</div>
+        <div className="cp-body">
+          <strong>Overview</strong>
+          <span className="cp-btn" style={{ background: primary }}>
+            New project
+          </span>
+          <span className="cp-card" />
+          <span className="cp-card" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const SETTINGS_FIELDS = ['name', 'tagline', 'primaryColor', 'accentColor', 'sidebarColor', 'consoleTheme', 'supportEmail', 'supportPhone', 'landingHeadline', 'landingText', 'loginNote'];

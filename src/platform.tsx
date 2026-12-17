@@ -12,6 +12,8 @@ export interface PlatformInfo {
   primaryColor: string;
   accentColor: string;
   sidebarColor: string;
+  /* The Super Admin console's sidebar: white (LIGHT) or in the sidebar colour (COLOURED). */
+  consoleTheme: 'LIGHT' | 'COLOURED';
   supportEmail: string | null;
   supportPhone: string | null;
   landingHeadline: string | null;
@@ -25,6 +27,7 @@ export const PLATFORM_DEFAULTS: PlatformInfo = {
   primaryColor: '#4f46e5',
   accentColor: '#0284c7',
   sidebarColor: '#1e1b4b',
+  consoleTheme: 'LIGHT',
   supportEmail: null,
   supportPhone: null,
   landingHeadline: null,
@@ -42,6 +45,33 @@ export const mixColour = (a: string, b: string, t: number) => {
   const y = rgb(b);
   return `#${x.map((v, i) => Math.round(v * (1 - t) + y[i]! * t).toString(16).padStart(2, '0')).join('')}`;
 };
+
+/* Relative luminance (WCAG) and the contrast of two colours: 1 (none) to 21 (black on white). */
+export const luminance = (hex: string) => {
+  const [r, g, b] = rgb(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+export const contrast = (a: string, b: string) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  return (x! + 0.05) / (y! + 0.05);
+};
+/* A light colour needs dark text on it; a dark one, white text. */
+export const isLightColour = (hex: string) => contrast(hex, '#ffffff') < contrast(hex, '#111827');
+
+/* Ready-made palettes for Platform settings: main, accent and sidebar colours (white text reads on each main colour). */
+export const PALETTES: { name: string; primaryColor: string; accentColor: string; sidebarColor: string }[] = [
+  { name: 'Indigo', primaryColor: '#4f46e5', accentColor: '#0284c7', sidebarColor: '#1e1b4b' },
+  { name: 'Crimson', primaryColor: '#e50935', accentColor: '#870d32', sidebarColor: '#0b1020' },
+  { name: 'Ocean', primaryColor: '#0369a1', accentColor: '#0891b2', sidebarColor: '#0c1e3a' },
+  { name: 'Emerald', primaryColor: '#047857', accentColor: '#0d9488', sidebarColor: '#052e2b' },
+  { name: 'Teal', primaryColor: '#0f766e', accentColor: '#14b8a6', sidebarColor: '#042f2e' },
+  { name: 'Violet', primaryColor: '#7c3aed', accentColor: '#db2777', sidebarColor: '#2e1065' },
+  { name: 'Sunset', primaryColor: '#c2410c', accentColor: '#f59e0b', sidebarColor: '#3f1b06' },
+  { name: 'Slate', primaryColor: '#334155', accentColor: '#0ea5e9', sidebarColor: '#0f172a' },
+];
 
 export function applyPlatformColours(info: Pick<PlatformInfo, 'primaryColor' | 'accentColor' | 'sidebarColor'>, el: HTMLElement = document.documentElement) {
   const set = (k: string, v: string) => el.style.setProperty(k, v);
