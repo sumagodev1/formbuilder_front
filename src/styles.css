@@ -2287,50 +2287,6 @@ button.stat.active {
 .auth-card .card .row.mb {
   gap: 8px;
 }
-.platform-preview {
-  display: grid;
-  grid-template-columns: minmax(118px, 42%) 1fr;
-  min-height: 190px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-  font-size: 12.5px;
-  box-shadow: var(--shadow-sm);
-}
-.pp-side {
-  padding: 12px 8px;
-  color: rgba(255, 255, 255, 0.8);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.pp-brand {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 700;
-  color: #fff;
-  margin-bottom: 8px;
-}
-.pp-item {
-  padding: 6px 9px;
-  border-radius: 8px;
-}
-.pp-item.active {
-  color: #fff;
-}
-.pp-main {
-  background: var(--page-bg);
-  padding: 14px 12px 12px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-content: flex-start;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
 /* ------------------------------------------------------------------------- text editor (CKEditor 5) */
 .wb-rich-field .hint {
   display: block;

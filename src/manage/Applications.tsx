@@ -162,7 +162,7 @@ export default function ApplicationsPage({ trash = false }: { trash?: boolean })
         }
       />
       {!trash && dash.data ? (
-        <div className="stats mb">
+        <div className="stats mb ws-counts" style={{ ['--n' as string]: dash.data.cards.length }}>
           {dash.data.cards.map((k) => {
             const info = CARD_INFO[k]!;
             /* Here a stage card narrows this list (again: shows all); "Applications" shows all; the others lead away. */

@@ -14,6 +14,8 @@ export interface PlatformInfo {
   sidebarColor: string;
   /* The Super Admin console's sidebar: white (LIGHT) or in the sidebar colour (COLOURED). */
   consoleTheme: 'LIGHT' | 'COLOURED';
+  /* The project workspace's sidebar, the same way. */
+  workspaceTheme: 'LIGHT' | 'COLOURED';
   supportEmail: string | null;
   supportPhone: string | null;
   landingHeadline: string | null;
@@ -28,6 +30,7 @@ export const PLATFORM_DEFAULTS: PlatformInfo = {
   accentColor: '#0284c7',
   sidebarColor: '#1e1b4b',
   consoleTheme: 'LIGHT',
+  workspaceTheme: 'LIGHT',
   supportEmail: null,
   supportPhone: null,
   landingHeadline: null,

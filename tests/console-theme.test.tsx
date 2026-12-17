@@ -15,6 +15,7 @@ const PLATFORM = {
   accentColor: '#0284c7',
   sidebarColor: '#1e1b4b',
   consoleTheme: 'LIGHT',
+  workspaceTheme: 'LIGHT',
   supportEmail: null,
   supportPhone: null,
   landingHeadline: null,
@@ -99,6 +100,8 @@ describe('console theme', () => {
         </PlatformInfoProvider>
       </MemoryRouter>,
     );
+    /* The saved settings have loaded (their tagline is not the default one) before anything is changed. */
+    await screen.findByDisplayValue('Forms');
     const palettes = await screen.findByRole('group', { name: 'Ready-made palettes' });
     expect(within(palettes).getByRole('button', { name: 'Indigo' })).toHaveAttribute('aria-pressed', 'true');
 
@@ -117,9 +120,19 @@ describe('console theme', () => {
     expect(within(theme).getByRole('radio', { name: /Light/ })).toBeChecked();
     fireEvent.click(within(theme).getByRole('radio', { name: /Coloured/ }));
     expect(within(theme).getByRole('radio', { name: /Coloured/ })).toBeChecked();
+    /* The project workspace has its own choice, still light. */
+    const workspace = screen.getByRole('group', { name: 'Project workspace theme' });
+    expect(within(workspace).getByRole('radio', { name: /Light/ })).toBeChecked();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     await vi.waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ primaryColor: '#e50935', accentColor: '#870d32', sidebarColor: '#0b1020', consoleTheme: 'COLOURED' });
+    expect(sent[0]).toMatchObject({ primaryColor: '#e50935', accentColor: '#870d32', sidebarColor: '#0b1020', consoleTheme: 'COLOURED', workspaceTheme: 'LIGHT' });
+
+    /* Once the first save has finished, the workspace gets the coloured theme as well. */
+    const save = await screen.findByRole('button', { name: 'Save settings' });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Project workspace theme' })).getByRole('radio', { name: /Coloured/ }));
+    fireEvent.click(save);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({ consoleTheme: 'COLOURED', workspaceTheme: 'COLOURED' });
   });
 });

@@ -69,6 +69,7 @@ const SETTINGS_FIELDS: Record<string, string> = {
   accentColor: 'Accent colour',
   sidebarColor: 'Sidebar colour',
   consoleTheme: 'Console theme',
+  workspaceTheme: 'Workspace theme',
   supportEmail: 'Support e-mail',
   supportPhone: 'Support phone',
   landingHeadline: 'Landing page headline',

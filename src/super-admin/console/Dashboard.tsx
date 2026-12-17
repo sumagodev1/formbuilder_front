@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ErrorBox, PageHead, fmtDate } from '../../components/ui';
+import { CIcon } from '../../components/console/icons';
+import { BarList, Donut, PanelEmpty, plural, StatCard } from '../../components/console/widgets';
 import { ProjectStatusBadge } from '../Plans';
 import { platformCards } from '../SuperAdmin';
-import { CIcon, type ConsoleIconName } from './icons';
 import { ProjectAvatar } from './ProjectAvatar';
 import { Panel, RowMenu, useConsoleStats, type DashboardData, type TopProject } from './Shell';
 
@@ -33,10 +34,6 @@ export function ConsoleDashboard() {
     </>
   );
 }
-
-const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const css = (v: Record<string, string | number>) => v as CSSProperties;
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 function Overview({ data }: { data: DashboardData }) {
   const n = (key: string) => Number(data.totals[key] ?? 0);
@@ -109,166 +106,48 @@ function Overview({ data }: { data: DashboardData }) {
   );
 }
 
-/* ------------------------------------------------------------------------------------------ the totals */
-
-type Tone = 'ok' | 'warn' | 'muted' | 'info' | 'brand';
-interface Note {
-  tone: Tone;
-  text: string;
-  to?: string;
-  title?: string;
-}
-
-function StatCard({ title, value, icon, tone, to, notes }: { title: string; value: number; icon: ConsoleIconName; tone: Tone; to: string; notes: Note[] }) {
-  return (
-    <article className="sa-stat">
-      <div className="sa-stat-top">
-        <Link className="sa-stat-title" to={to}>
-          {title}
-        </Link>
-        <span className={`sa-stat-icon t-${tone}`} aria-hidden="true">
-          <CIcon name={icon} size={21} />
-        </span>
-      </div>
-      <p className="sa-stat-value">
-        <CountUp value={value} />
-      </p>
-      {notes.length ? (
-        <ul className="sa-stat-notes">
-          {notes.map((note) => (
-            <li key={note.text} title={note.title}>
-              <i className={`sa-dot t-${note.tone}`} aria-hidden="true" />
-              {note.to ? <Link to={note.to}>{note.text}</Link> : note.text}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </article>
-  );
-}
-
-/* Counts up to the number when it first appears (at once with reduced motion); screen readers get the number. */
-export function CountUp({ value }: { value: number }) {
-  const [shown, setShown] = useState(() => (reducedMotion() ? value : 0));
-  const from = useRef(reducedMotion() ? value : 0);
-  useEffect(() => {
-    if (reducedMotion() || typeof requestAnimationFrame !== 'function') {
-      setShown(value);
-      from.current = value;
-      return undefined;
-    }
-    const start = performance.now();
-    const a = from.current;
-    let raf = 0;
-    const tick = (now: number) => {
-      const k = Math.min(1, (now - start) / 750);
-      const eased = 1 - Math.pow(1 - k, 3);
-      setShown(Math.round(a + (value - a) * eased));
-      if (k < 1) raf = requestAnimationFrame(tick);
-      else from.current = value;
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [value]);
-  return (
-    <>
-      <span className="sr-only">{value.toLocaleString()}</span>
-      <span aria-hidden="true">{shown.toLocaleString()}</span>
-    </>
-  );
-}
-
 /* --------------------------------------------------------------------------------------------- charts */
 
 function SubmissionBars({ rows }: { rows: TopProject[] }) {
   const shown = rows.filter((r) => r.submissions > 0).slice(0, 6);
   if (!shown.length)
     return (
-      <div className="sa-empty">
-        <CIcon name="inbox" size={26} />
-        <p>No submissions yet</p>
+      <PanelEmpty icon="inbox" title="No submissions yet">
         <small>Projects appear here once candidates submit applications.</small>
-      </div>
+      </PanelEmpty>
     );
-  const max = Math.max(1, ...shown.map((r) => r.submissions));
   return (
-    <ul className="sa-bars" aria-label="Submitted applications per project">
-      {shown.map((r, i) => (
-        <li key={r.id}>
-          <Link className="sa-bar" to={`/super-admin/projects/${r.id}`} aria-label={`${r.name}: ${plural(r.submissions, 'submission', 'submissions')}, ${plural(r.drafts, 'draft', 'drafts')}`}>
-            <span className="sa-bar-name" title={r.name}>
-              {r.name}
-            </span>
-            <span className="sa-bar-track">
-              <span className="sa-bar-fill" style={css({ width: `${Math.max(3, (r.submissions / max) * 100)}%`, animationDelay: `${i * 70}ms` })} />
-              <span className="sa-bar-tip" style={css({ left: `${Math.max(3, (r.submissions / max) * 100)}%` })} role="tooltip">
-                <b>{r.name}</b>
-                <span>{plural(r.submissions, 'submission', 'submissions')}</span>
-                <span>{plural(r.drafts, 'draft in progress', 'drafts in progress')}</span>
-              </span>
-            </span>
-            <span className="sa-bar-val">{r.submissions.toLocaleString()}</span>
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <BarList
+      label="Submitted applications per project"
+      items={shown.map((r) => ({
+        key: r.id,
+        label: r.name,
+        value: r.submissions,
+        to: `/super-admin/projects/${r.id}`,
+        ariaLabel: `${r.name}: ${plural(r.submissions, 'submission', 'submissions')}, ${plural(r.drafts, 'draft', 'drafts')}`,
+        tip: [plural(r.submissions, 'submission', 'submissions'), plural(r.drafts, 'draft in progress', 'drafts in progress')],
+      }))}
+    />
   );
 }
 
 function StatusDonut({ active, inactive, staff, activeTo, inactiveTo }: { active: number; inactive: number; staff: number; activeTo: string; inactiveTo: string }) {
-  const [hover, setHover] = useState<'active' | 'inactive' | null>(null);
-  const total = active + inactive;
-  const r = 46;
-  const c = 2 * Math.PI * r;
-  /* A small gap between the two arcs when both exist. */
-  const gap = active && inactive ? 3 : 0;
-  const a = total ? (active / total) * c : 0;
-  const b = total ? (inactive / total) * c : 0;
-  const pct = (x: number) => (total ? Math.round((x / total) * 100) : 0);
-  const leave = useCallback(() => setHover(null), []);
   return (
-    <div className="sa-donut-wrap">
-      <div className="sa-donut" role="img" aria-label={`${total} projects: ${active} active, ${inactive} inactive or expired`}>
-        <svg viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true">
-          <circle className="sa-donut-base" cx="60" cy="60" r={r} />
-          {b > 0 ? (
-            <circle className={`sa-arc t-off${hover === 'active' ? ' is-dim' : ''}`} cx="60" cy="60" r={r} strokeDasharray={`${Math.max(0, b - gap)} ${c}`} strokeDashoffset={-(a + gap / 2)} onMouseEnter={() => setHover('inactive')} onMouseLeave={leave}>
-              <title>{`Inactive or expired: ${inactive} (${pct(inactive)}%)`}</title>
-            </circle>
-          ) : null}
-          {a > 0 ? (
-            <circle className={`sa-arc t-on${hover === 'inactive' ? ' is-dim' : ''}`} cx="60" cy="60" r={r} strokeDasharray={`${Math.max(0, a - gap)} ${c}`} strokeDashoffset={-gap / 2} onMouseEnter={() => setHover('active')} onMouseLeave={leave}>
-              <title>{`Active: ${active} (${pct(active)}%)`}</title>
-            </circle>
-          ) : null}
-        </svg>
-        <span className="sa-donut-mid">
-          <strong>{hover === 'active' ? active : hover === 'inactive' ? inactive : total}</strong>
-          <small>{hover === 'active' ? 'Active' : hover === 'inactive' ? 'Inactive' : total === 1 ? 'Project' : 'Projects'}</small>
-        </span>
-      </div>
-      <ul className="sa-legend">
-        <LegendItem tone="on" label="Active" value={active} pct={pct(active)} to={activeTo} onHover={(on) => setHover(on ? 'active' : null)} />
-        <LegendItem tone="off" label="Inactive / expired" value={inactive} pct={pct(inactive)} to={inactiveTo} onHover={(on) => setHover(on ? 'inactive' : null)} />
+    <Donut
+      ariaLabel={`${active + inactive} projects: ${active} active, ${inactive} inactive or expired`}
+      unit={['Project', 'Projects']}
+      segments={[
+        { key: 'active', label: 'Active', short: 'Active', long: 'Active', value: active, tone: 'on', to: activeTo },
+        { key: 'inactive', label: 'Inactive / expired', short: 'Inactive', long: 'Inactive or expired', value: inactive, tone: 'off', to: inactiveTo },
+      ]}
+      extra={
         <li className="sa-legend-extra" title="Active staff accounts across all projects">
           <CIcon name="users" size={16} />
           <span>Staff users</span>
           <b>{staff.toLocaleString()}</b>
         </li>
-      </ul>
-    </div>
-  );
-}
-
-function LegendItem({ tone, label, value, pct, to, onHover }: { tone: 'on' | 'off'; label: string; value: number; pct: number; to: string; onHover: (on: boolean) => void }) {
-  return (
-    <li>
-      <Link to={to} title={`${label}: ${value.toLocaleString()} (${pct}%)`} onMouseEnter={() => onHover(true)} onMouseLeave={() => onHover(false)} onFocus={() => onHover(true)} onBlur={() => onHover(false)}>
-        <i className={`sa-dot lg t-${tone}`} aria-hidden="true" />
-        <span>{label}</span>
-        <b>{value.toLocaleString()}</b>
-      </Link>
-    </li>
+      }
+    />
   );
 }
 
@@ -277,13 +156,11 @@ function LegendItem({ tone, label, value, pct, to, onHover }: { tone: 'on' | 'of
 function ProjectsTable({ rows }: { rows: TopProject[] }) {
   if (!rows.length)
     return (
-      <div className="sa-empty">
-        <CIcon name="folder" size={26} />
-        <p>No projects yet</p>
+      <PanelEmpty icon="folder" title="No projects yet">
         <Link className="btn sm primary" to="/super-admin/projects/new">
           <CIcon name="plus" size={15} /> New project
         </Link>
-      </div>
+      </PanelEmpty>
     );
   return (
     <div className="sa-table-wrap">

@@ -1,4 +1,4 @@
-/* Outline icons of the Super Admin console: one stroke width, 24 × 24, drawn in the current text colour. */
+/* Outline icons of the Super Admin console and the project workspace: one stroke width, 24 × 24, drawn in the current text colour. */
 const P = {
   grid: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.6" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.6" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.6" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.6" /></>,
   folder: <path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />,
@@ -32,6 +32,21 @@ const P = {
   inbox: <><path d="M3.5 13.5h4.8l1.5 2.5h4.4l1.5-2.5h4.8" /><path d="M5.4 6.2 3.5 13.5v4a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4l-1.9-7.3a2 2 0 0 0-1.9-1.5H7.3a2 2 0 0 0-1.9 1.5" /></>,
   x: <path d="M6 6l12 12M18 6 6 18" />,
   corner: <path d="M9 10.5 4.5 15 9 19.5M4.5 15H15a4.5 4.5 0 0 0 4.5-4.5V4.5" />,
+  /* the project workspace */
+  trendingUp: <><path d="m3.5 16.5 5.5-5.5 4 4 7-7.5" /><path d="M15 7.5h5v5" /></>,
+  barChart: <><path d="M4 20h16" /><rect x="5.5" y="11" width="3" height="6.5" rx="1" /><rect x="10.5" y="6.5" width="3" height="11" rx="1" /><rect x="15.5" y="13.5" width="3" height="4" rx="1" /></>,
+  calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" /><path d="M3.5 9.5h17M8 3v4M16 3v4" /></>,
+  database: <><ellipse cx="12" cy="6" rx="7.5" ry="2.8" /><path d="M4.5 6v6c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6" /><path d="M4.5 12v6c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-6" /></>,
+  globe: <><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5s1.1-6.1 3.4-8.5" /></>,
+  palette: <><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-1.4-1.2-1.6-1.2-2.8 0-1 .8-1.6 1.8-1.6h2.2a3.9 3.9 0 0 0 3.9-3.9c0-3.9-3.8-7-8.5-7" /><circle cx="7.8" cy="11.5" r="1.1" /><circle cx="10.5" cy="7.5" r="1.1" /><circle cx="15" cy="7.8" r="1.1" /></>,
+  sliders: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
+  mail: <><rect x="3.5" y="5.5" width="17" height="13" rx="2.2" /><path d="m4 7 8 6 8-6" /></>,
+  trash: <><path d="M4.5 7h15M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2" /><path d="M6.5 7l.8 11.5a2 2 0 0 0 2 1.9h5.4a2 2 0 0 0 2-1.9L17.5 7" /></>,
+  user: <><circle cx="12" cy="8.5" r="3.6" /><path d="M5 20a7 7 0 0 1 14 0" /></>,
+  circleDashed: <><path d="M10.2 3.7a8.5 8.5 0 0 1 3.6 0M17.9 5.9a8.5 8.5 0 0 1 2.1 2.9M20.4 13.8a8.5 8.5 0 0 1-1.6 3.3M15.6 19.7a8.5 8.5 0 0 1-3.4.8M8.2 19.6a8.5 8.5 0 0 1-3-2.3M3.7 13.8a8.5 8.5 0 0 1 0-3.6M5.2 6.7a8.5 8.5 0 0 1 2.9-2.1" /></>,
+  edit: <><path d="M4 20h4.5L19 9.5a2.1 2.1 0 0 0-3-3L5.5 17z" /><path d="m14.5 8 3 3" /></>,
+  checkCircle: <><circle cx="12" cy="12" r="8.5" /><path d="m8.2 12.2 2.6 2.6 5-5.3" /></>,
+  target: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" /></>,
 } as const;
 
 export type ConsoleIconName = keyof typeof P;
