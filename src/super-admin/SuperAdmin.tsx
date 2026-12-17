@@ -3,6 +3,8 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import { api, ApiError, keys, onUnauthorized, saved, type Options } from '../api';
 import { check, emailProblem, nameProblem, passwordProblem, phoneProblem } from '../components/checks';
 import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, PasswordInput, Spinner, fmtBytes, fmtDate, useAsync, useConfirm, useToast, timeZones } from '../components/ui';
+import { Description } from '../components/Description';
+import { DescriptionField } from '../components/DescriptionField';
 import { AuthFrame } from '../manage/AuthPages';
 import { contrast, isLightColour, mixColour, PALETTES, PLATFORM_DEFAULTS, usePlatformInfo, useReloadPlatformInfo } from '../platform';
 import type { Subscription } from '../components/plan-ui';
@@ -327,7 +329,7 @@ export function PlatformNewProject() {
           <Field label="Project code" hint="Assigned when the project is created (PRJ-0001, PRJ-0002, …) and never changes"><input className="inp mono" placeholder="Generated automatically" disabled /></Field>
           <Field label="Public path" error={fields.slug} hint={`${window.location.origin}/${v.slug || 'path'}`}><input className="inp mono" value={v.slug} onChange={(e) => { setSlugTouched(true); set('slug', e.target.value.toLowerCase()); }} /></Field>
           <Field label="Time zone" error={fields.timezone}><select className="inp" value={v.timezone} onChange={(e) => set('timezone', e.target.value)}>{timeZones(v.timezone).map((z) => <option key={z}>{z}</option>)}</select></Field>
-          <Field label="Description" className="w-full" error={fields.description}><textarea className="inp" value={v.description} onChange={(e) => set('description', e.target.value)} /></Field>
+          <DescriptionField label="Description" className="w-full" error={fields.description} max={2000} value={v.description} onChange={(x) => set('description', x)} />
           <Field label="Status" error={fields.status}><select className="inp" value={v.status} onChange={(e) => set('status', e.target.value)}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></Field>
         </div>
       </div>
@@ -409,7 +411,7 @@ export function PlatformProject() {
           <h2 className="mb">Details</h2>
           <dl className="kv">
             <dt>Project code</dt><dd className="mono">{p.code}</dd>
-            <dt>Description</dt><dd>{p.description ?? '—'}</dd>
+            <dt>Description</dt><dd>{p.description ? <Description text={p.description} compact /> : '—'}</dd>
             <dt>Time zone</dt><dd>{p.timezone}</dd>
             <dt>Plan</dt><dd>{p.subscription.plan?.name ?? 'No plan'}</dd>
             <dt>Expires</dt><dd>{p.expires_at ? `${fmtDate(p.expires_at)}${p.expired ? ' (expired)' : ''}` : 'Never'}</dd>
@@ -494,7 +496,7 @@ function EditProject({ p, onClose, onSaved }: { p: ProjectDetail; onClose: () =>
         <div className="grid2">
           <Field label="Name" required error={fields.name}><input className="inp" value={v.name} onChange={(e) => set('name', e.target.value)} /></Field>
           <Field label="Public path" error={fields.slug} hint="The old path stays as a redirect of this project."><input className="inp mono" value={v.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} /></Field>
-          <Field label="Description" className="w-full" error={fields.description}><textarea className="inp" value={v.description} onChange={(e) => set('description', e.target.value)} /></Field>
+          <DescriptionField label="Description" className="w-full" error={fields.description} max={2000} value={v.description} onChange={(x) => set('description', x)} />
         </div>
         <h3>Subscription and limits</h3>
         <SubscriptionFields value={sub} onChange={(x) => setSub((o) => ({ ...o, ...x }))} timezone={p.timezone} fields={fields} currentPlanId={initialPlan || null} />

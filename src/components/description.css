@@ -1,0 +1,153 @@
+/* Descriptions shown on pages (components/Description.tsx) and the description editor (components/DescriptionField.tsx). */
+.rich-desc {
+  overflow-wrap: anywhere;
+}
+.rich-desc > :first-child {
+  margin-top: 0;
+}
+.rich-desc > :last-child {
+  margin-bottom: 0;
+}
+.rich-desc p {
+  margin: 0 0 0.6em;
+}
+.rich-desc ul,
+.rich-desc ol {
+  margin: 0 0 0.6em;
+  padding-left: 1.4em;
+}
+.rich-desc li + li {
+  margin-top: 0.15em;
+}
+.rich-desc blockquote {
+  margin: 0 0 0.6em;
+  padding: 0.2em 0 0.2em 0.9em;
+  border-left: 3px solid var(--border-strong, #d1d5db);
+  color: inherit;
+  font-style: italic;
+}
+.rich-desc a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-word;
+}
+.rich-desc a:hover {
+  text-decoration-thickness: 2px;
+}
+.rich-desc .ws-al-left {
+  text-align: left;
+}
+.rich-desc .ws-al-center {
+  text-align: center;
+}
+.rich-desc .ws-al-right {
+  text-align: right;
+}
+.rich-desc .ws-al-justify {
+  text-align: justify;
+}
+.rich-desc .text-tiny {
+  font-size: 0.7em;
+}
+.rich-desc .text-small {
+  font-size: 0.85em;
+}
+.rich-desc .text-big {
+  font-size: 1.4em;
+}
+.rich-desc .text-huge {
+  font-size: 1.8em;
+}
+.rich-desc mark {
+  padding: 0 0.15em;
+  border-radius: 3px;
+  color: #1f2937;
+}
+.rich-desc .marker-yellow {
+  background: #fdfd77;
+}
+.rich-desc .marker-green {
+  background: #62f962;
+}
+.rich-desc .marker-pink {
+  background: #fc7899;
+}
+.rich-desc .marker-blue {
+  background: #72ccfd;
+}
+.rich-desc .pen-red {
+  background: transparent;
+  color: #e71313;
+}
+.rich-desc .pen-green {
+  background: transparent;
+  color: #128a00;
+}
+/* In table cells and lists: one tight block. */
+.rich-desc.is-compact p,
+.rich-desc.is-compact ul,
+.rich-desc.is-compact ol,
+.rich-desc.is-compact blockquote {
+  margin-bottom: 0.25em;
+}
+
+/* ---------------------------------------------------------------------------------------- the editor */
+/* The editor takes the width it is given and never widens its column (a fieldset grows to its content's width, which
+   would keep the toolbar from folding its extra tools into the "more" menu). */
+.desc-field .wb-editor {
+  width: 0;
+  min-width: 100%;
+}
+.desc-field .desc-label {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.desc-field .wb-editor .ck.ck-editor__main > .ck-editor__editable {
+  min-height: 96px;
+  max-height: 320px;
+}
+.desc-field .wb-editor .ck.ck-editor__main > .ck-editor__editable a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.desc-field .wb-editor .ck.ck-editor__main > .ck-editor__editable.ck-focused {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.desc-field.is-invalid .wb-editor .ck.ck-editor__main > .ck-editor__editable {
+  border-color: var(--red, #dc2626);
+}
+.desc-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+.desc-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.desc-count.is-over {
+  color: var(--red, #dc2626);
+  font-weight: 600;
+}
+.desc-loading {
+  min-height: 140px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2, #f8fafc);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* A description editor inside a dialog: its floating panels (link, colours) open above the dialog (.backdrop: 70). */
+body:has(.backdrop .desc-field) {
+  --ck-z-panel: 80;
+}

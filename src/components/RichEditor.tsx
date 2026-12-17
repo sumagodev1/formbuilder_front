@@ -9,6 +9,7 @@ import {
   ClassicEditor,
   Essentials,
   FontColor,
+  FontFamily,
   FontSize,
   Heading,
   Highlight,
@@ -39,7 +40,7 @@ import {
   type UploadAdapter,
 } from 'ckeditor5';
 import 'ckeditor5/ckeditor5.css';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { assetUrl } from '../api';
 import { markdownToHtml, isRichHtml, type EditorTool, type RichLevel } from '../engine';
 import { assetsForBrowser, assetsForStorage } from '../website/rich';
@@ -68,6 +69,10 @@ export interface RichEditorProps {
   /* Lets the user choose one of the project's pictures; resolves to its id (null = cancelled). */
   pickPicture?: () => Promise<string | null>;
   label?: string;
+  /* Fonts offered in a font menu (descriptions): CSS font lists, see engine RICH_FONTS. */
+  fonts?: readonly { label: string; value: string }[];
+  /* Tools that do not fit on one line go into a "more" menu instead of a second line (narrow places). */
+  groupToolbar?: boolean;
 }
 
 const LICENSE_KEY = ((import.meta.env.VITE_CKEDITOR_LICENSE_KEY as string | undefined) || 'GPL').trim();
@@ -97,7 +102,7 @@ class Uploader implements UploadAdapter {
   }
 }
 
-export default function RichEditor({ value, onChange, level, tools, colours, disabled, placeholder, uploadPicture, pickPicture, label }: RichEditorProps) {
+export default function RichEditor({ value, onChange, level, tools, colours, disabled, placeholder, uploadPicture, pickPicture, label, fonts, groupToolbar }: RichEditorProps) {
   const editorRef = useRef<Editor | null>(null);
   /* The last text this editor produced or loaded: a different `value` came from outside (undo, a restored version…). */
   const last = useRef(value);
@@ -116,6 +121,10 @@ export default function RichEditor({ value, onChange, level, tools, colours, dis
     if (has('headings')) {
       plugins.push(Heading);
       items.push('heading', '|');
+    }
+    if (fonts?.length) {
+      plugins.push(FontFamily);
+      items.push('fontFamily');
     }
     items.push('bold', 'italic');
     if (has('emphasis')) {
@@ -201,7 +210,7 @@ export default function RichEditor({ value, onChange, level, tools, colours, dis
     return {
       licenseKey: LICENSE_KEY,
       plugins,
-      toolbar: { items, shouldNotGroupWhenFull: true },
+      toolbar: { items, shouldNotGroupWhenFull: !groupToolbar },
       placeholder,
       initialData: initial.current,
       heading: {
@@ -213,6 +222,7 @@ export default function RichEditor({ value, onChange, level, tools, colours, dis
         ],
       },
       fontSize: { options: ['tiny', 'small', 'default', 'big', 'huge'] },
+      fontFamily: { options: ['default', ...(fonts ?? []).map((f) => f.value)], supportAllValues: false },
       fontColor: { colors: colours?.length ? colours : undefined, colorPicker: { format: 'hex' }, documentColors: 6 },
       alignment: {
         options: [
@@ -242,8 +252,13 @@ export default function RichEditor({ value, onChange, level, tools, colours, dis
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* A value from outside (undo, restore, the server's cleaned copy) replaces the editor's content. */
-  useEffect(() => {
+  /*
+   * A value from outside (undo, restore, the server's cleaned copy) replaces the editor's content. A layout effect: it runs
+   * in the same task as the render, so no keystroke can come between them. (A later effect could see the echo of an older
+   * keystroke after a newer one was typed, take it for a value from outside and put the older text back, the cursor at
+   * the start: seen on slow phones.)
+   */
+  useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor || value === last.current) return;
     last.current = value;

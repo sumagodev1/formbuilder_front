@@ -6,6 +6,8 @@ import { DragGrip, moved, useDragSort } from '../components/DragSort';
 import { daysLeftText, durationText, FeatureList, limitName, limitText, moduleCount, reminderText, UsageMeter, type Subscription } from '../components/plan-ui';
 import { Badge, Confirm, Empty, ErrorBox, Field, Notice, PageHead, Spinner, fmtDate, useAsync, useToast } from '../components/ui';
 import { BILLING_PERIODS, cleanReminderDays, MAX_REMINDERS, PLAN_FEATURES, PLAN_LIMITS, PLAN_SECTIONS, PLAN_STATUSES, planStatusLabel, priceLabel, type PlanLimitKey, type PlanStatus } from '../engine';
+import { Description } from '../components/Description';
+import { DescriptionField } from '../components/DescriptionField';
 
 /*
  * Subscription plans (Super Admin): create, change, activate / deactivate, cancel, delete and order plans (Free, Basic,
@@ -182,7 +184,7 @@ export function PlatformPlans() {
                 {p.status === 'CANCELLED' ? <Badge tone="red">Cancelled</Badge> : <ActiveSwitch on={p.status === 'ACTIVE'} name={p.name} onChange={(on) => setActive(p, on)} />}
               </div>
               <div className="plan-price">{priceLabel(p.price, p.currency, p.billing_period)}</div>
-              {p.description ? <p className="small muted">{p.description}</p> : null}
+              {p.description ? <Description text={p.description} className="small muted" compact /> : null}
               <dl className="kv compact mt">
                 <dt>Duration</dt><dd>{durationText(p.duration_days)}</dd>
                 {PLAN_LIMITS.map((l) => (
@@ -317,7 +319,7 @@ function PlanForm({ plan }: { plan: PlanDetail | null }) {
         <h3 className="mb">Plan</h3>
         <div className="grid2">
           <Field label="Plan name" required error={fields.name} hint="e.g. Free, Basic, Standard, Premium, Enterprise"><input className="inp" value={v.name} maxLength={60} onChange={(e) => set('name', e.target.value)} autoFocus={!plan} /></Field>
-          <Field label="Description" error={fields.description}><input className="inp" value={v.description} maxLength={1000} onChange={(e) => set('description', e.target.value)} placeholder="Who the plan is for" /></Field>
+          <DescriptionField label="Description" error={fields.description} max={1000} value={v.description} onChange={(x) => set('description', x)} placeholder="Who the plan is for" />
         </div>
         {!cancelled ? (
           <div className="row mt plan-active-line">

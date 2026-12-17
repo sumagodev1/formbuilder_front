@@ -8,6 +8,7 @@ import { Builder } from './Builder';
 import { Card } from './Layout';
 import { sapi, useForms } from './common';
 import { useStaff } from './session';
+import { DescriptionField } from '../components/DescriptionField';
 
 const AUTH_MODES: Record<string, string> = {
   ANONYMOUS: 'Public — no sign-in (resume link)',
@@ -315,7 +316,7 @@ function SettingsTab({ form, onSaved }: { form: FormDetail; onSaved: (f: FormDet
           <div className="grid2">
             <Field label="Name" required error={fields.name}><input className="inp" value={v.name} onChange={(e) => set('name', e.target.value)} /></Field>
             <Field label="Candidate access"><select className="inp" value={v.authMode} onChange={(e) => set('authMode', e.target.value)}>{Object.entries(AUTH_MODES).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select></Field>
-            <Field label="Description" className="w-full"><textarea className="inp" value={v.description} onChange={(e) => set('description', e.target.value)} /></Field>
+            <DescriptionField label="Description" className="w-full" max={2000} value={v.description} onChange={(x) => set('description', x)} />
             <Field label="Application number prefix" error={fields.applicationPrefix} hint="e.g. INT → INT-000123"><input className="inp mono" value={v.applicationPrefix} onChange={(e) => set('applicationPrefix', e.target.value.toUpperCase())} /></Field>
           </div>
           <div className="stack mt">

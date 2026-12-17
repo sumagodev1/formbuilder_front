@@ -9,6 +9,7 @@ import { FormRenderer, type Doc } from '../forms/FormRenderer';
 import { canReach, plannedSteps, resumeAt, REVIEW_MARK, stepAnswered, stepProblems, stepState, Stepper, wizardSteps } from '../forms/wizard';
 import { Icon } from '../website/Icon';
 import { heroImage, lookClass, lookOf, lookStyle, type Branding } from './look';
+import { Description } from '../components/Description';
 
 /*
  * The candidate's page of a published form: /{projectSlug} (the project's default form) or /{projectSlug}/{formSlug}.
@@ -333,7 +334,7 @@ function Flow({ page, reload }: { page: PublicForm; reload: () => Promise<void> 
   const intro = (
     <>
       <h2 className="pub-intro-title">{page.form.name}</h2>
-      {page.form.description || page.branding.description ? <Markdown text={page.form.description || page.branding.description} /> : null}
+      {page.form.description || page.branding.description ? <Description text={page.form.description || page.branding.description} /> : null}
       {page.form.messages.instructions || page.branding.instructions ? (
         <div className="notice info mt">
           <Markdown text={page.form.messages.instructions || page.branding.instructions} />
