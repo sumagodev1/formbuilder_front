@@ -1,0 +1,814 @@
+/*
+ * Sign-in and account pages of staff and the Super Admin (AuthFrame). Scoped under .sx; colours come from the
+ * platform's settings (--primary, --primary-600, --secondary), so a brand change in Platform settings applies here too.
+ */
+.sx {
+  --sx-navy: #0b1020;
+  --sx-ink: #0f172a;
+  --sx-slate: #64748b;
+  --sx-line: rgba(15, 23, 42, 0.09);
+  --sx-ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --sx-spring: cubic-bezier(0.34, 1.5, 0.64, 1);
+  --sx-p-soft: color-mix(in srgb, var(--primary) 55%, #fff);
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  background: #f6f7fb;
+  color: var(--sx-ink);
+}
+.sx .lp-icon {
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* ── Brand panel ─────────────────────────────────────────────────────────────── */
+.sx-aside {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  min-height: 620px;
+  overflow: hidden;
+  isolation: isolate;
+  color: #cbd5e1;
+  background: var(--sx-navy);
+}
+.sx-aside-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.sx-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(70px);
+  will-change: transform;
+}
+.sx-orb-1 {
+  width: 560px;
+  height: 560px;
+  left: -160px;
+  top: -200px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--primary) 70%, transparent), transparent 68%);
+  opacity: 0.75;
+  animation: sx-drift 20s ease-in-out infinite alternate;
+}
+.sx-orb-2 {
+  width: 520px;
+  height: 520px;
+  right: -200px;
+  bottom: -220px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--secondary) 60%, transparent), transparent 68%);
+  opacity: 0.55;
+  animation: sx-drift 24s ease-in-out infinite alternate-reverse;
+}
+@keyframes sx-drift {
+  to {
+    transform: translate(70px, 50px) scale(1.1);
+  }
+}
+.sx-grid {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 46px 46px;
+  mask-image: radial-gradient(ellipse 80% 70% at 40% 40%, #000 30%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 40% 40%, #000 30%, transparent 80%);
+  animation: sx-grid 36s linear infinite;
+}
+@keyframes sx-grid {
+  to {
+    background-position: 46px 46px;
+  }
+}
+.sx-aside-in {
+  height: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 40px 56px 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.sx-aside-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.sx-aside-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.sx-aside-brand .brand-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 18px;
+  box-shadow: 0 10px 24px -10px var(--primary);
+}
+.sx-aside-brand > span {
+  display: grid;
+  line-height: 1.15;
+  min-width: 0;
+}
+.sx-aside-brand strong {
+  color: #fff;
+  font-size: 16.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sx-aside-brand small {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sx-p-soft);
+}
+.sx-home {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0 !important;
+  text-decoration: none;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: background-color 0.25s, border-color 0.25s;
+}
+.sx-home:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+.sx-home .lp-icon {
+  transition: transform 0.3s var(--sx-ease);
+}
+.sx-home:hover .lp-icon {
+  transform: translateX(-3px);
+}
+.sx-pitch {
+  margin-top: auto;
+}
+.sx-hero {
+  margin: 0;
+  font-size: clamp(32px, 3.4vw, 50px);
+  line-height: 1.06;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #fff;
+  animation: sx-rise 0.8s var(--sx-ease) both;
+}
+.sx-hero span {
+  background: linear-gradient(100deg, var(--sx-p-soft), var(--primary) 50%, var(--sx-p-soft));
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sx-shine 6s linear infinite;
+}
+@keyframes sx-shine {
+  to {
+    background-position: -220% 0;
+  }
+}
+.sx-lead {
+  margin: 14px 0 0;
+  max-width: 440px;
+  font-size: 16px;
+  line-height: 1.6;
+  color: #94a3b8;
+  animation: sx-rise 0.8s 0.1s var(--sx-ease) both;
+}
+
+/* The product scene */
+.sx-visual {
+  position: relative;
+  height: 250px;
+  margin-bottom: auto;
+  animation: sx-rise 0.9s 0.2s var(--sx-ease) both;
+}
+.sx-glass {
+  position: absolute;
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.sx-form {
+  left: 0;
+  top: 0;
+  width: 58%;
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+  animation: sx-float 7s ease-in-out infinite;
+}
+.sx-form-h {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px;
+  border-radius: 11px;
+  background: linear-gradient(120deg, var(--primary), var(--primary-600));
+}
+.sx-form-h i {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.sx-form-h b {
+  width: 46%;
+  height: 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.75);
+}
+.sx-form-f {
+  display: grid;
+  gap: 5px;
+}
+.sx-form-f span {
+  width: 34%;
+  height: 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.sx-form-f i {
+  position: relative;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  overflow: hidden;
+}
+.sx-form-f em {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  width: 60%;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.7);
+  transform-origin: left;
+  animation: sx-type 6s var(--sx-ease) infinite;
+  animation-delay: calc(var(--i) * 0.55s);
+}
+.sx-form-f:nth-child(3) em {
+  width: 74%;
+}
+.sx-form-f:nth-child(4) em {
+  width: 48%;
+}
+@keyframes sx-type {
+  0%,
+  8% {
+    transform: scaleX(0);
+  }
+  26%,
+  86% {
+    transform: scaleX(1);
+  }
+  96%,
+  100% {
+    transform: scaleX(0);
+  }
+}
+.sx-form-btn {
+  justify-self: start;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: #fff;
+  background: #10b981;
+  box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.18);
+  animation: sx-tick 6s var(--sx-spring) infinite;
+}
+@keyframes sx-tick {
+  0%,
+  42% {
+    transform: scale(0);
+  }
+  50%,
+  86% {
+    transform: scale(1);
+  }
+  94%,
+  100% {
+    transform: scale(0);
+  }
+}
+.sx-chart {
+  right: 0;
+  bottom: 0;
+  width: 50%;
+  padding: 14px 16px 16px;
+  animation: sx-float 8s 1s ease-in-out infinite reverse;
+}
+.sx-chart-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.sx-chart-h span {
+  width: 42%;
+  height: 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.sx-chart-h b {
+  width: 20%;
+  height: 16px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+.sx-bars {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 7px;
+  align-items: end;
+  height: 92px;
+}
+.sx-bars i {
+  height: 100%;
+  border-radius: 5px 5px 2px 2px;
+  background: linear-gradient(180deg, var(--sx-p-soft), var(--primary));
+  transform-origin: bottom;
+  transform: scaleY(var(--h));
+  animation: sx-bar 6s var(--sx-ease) infinite;
+  animation-delay: calc(var(--i) * 0.08s);
+}
+@keyframes sx-bar {
+  0% {
+    transform: scaleY(0.08);
+  }
+  22%,
+  84% {
+    transform: scaleY(var(--h));
+  }
+  100% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes sx-float {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+.sx-toasts {
+  position: absolute;
+  right: 4%;
+  top: -6px;
+  width: 270px;
+  height: 58px;
+}
+.sx-toast {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 14px 0 10px;
+  border-radius: 16px;
+  color: var(--sx-ink);
+  background: #fff;
+  box-shadow: 0 24px 40px -18px rgba(0, 0, 0, 0.65);
+  opacity: 0;
+  animation: sx-toast 12s var(--sx-ease) infinite;
+  animation-delay: calc(var(--i) * 3s);
+}
+.sx-toast-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  color: #fff;
+  background: linear-gradient(135deg, var(--primary), var(--primary-600));
+}
+.sx-toast > span:last-child {
+  display: grid;
+  line-height: 1.25;
+  min-width: 0;
+}
+.sx-toast b {
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.sx-toast small {
+  font-size: 11.5px;
+  color: var(--sx-slate);
+  white-space: nowrap;
+}
+@keyframes sx-toast {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  4%,
+  21% {
+    opacity: 1;
+    transform: none;
+  }
+  25%,
+  100% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.97);
+  }
+}
+.sx-points {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sx-points li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  animation: sx-rise 0.7s var(--sx-ease) both;
+}
+.sx-points li:nth-child(2) {
+  animation-delay: 0.08s;
+}
+.sx-points li:nth-child(3) {
+  animation-delay: 0.16s;
+}
+.sx-points span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--sx-p-soft);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* ── Form side ───────────────────────────────────────────────────────────────── */
+.sx-main {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 48px 28px 28px;
+  background:
+    radial-gradient(40rem 26rem at 100% 0%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 70%),
+    radial-gradient(36rem 24rem at 0% 100%, color-mix(in srgb, var(--secondary) 8%, transparent), transparent 70%),
+    #f6f7fb;
+}
+.sx-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 38px 38px 34px;
+  border-radius: 26px;
+  background: #fff;
+  border: 1px solid var(--sx-line);
+  box-shadow: 0 50px 90px -50px rgba(11, 16, 32, 0.45), 0 2px 6px rgba(15, 23, 42, 0.04);
+  animation: sx-rise 0.7s var(--sx-ease) both;
+}
+.sx-card h1 {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--sx-ink);
+}
+.sx-sub {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--sx-slate);
+  word-break: break-word;
+}
+.sx-body {
+  margin-top: 26px;
+}
+.sx-card .stack {
+  gap: 16px;
+}
+.sx-card .field label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #334155;
+}
+.sx-card .inp {
+  height: 50px;
+  padding: 0 16px;
+  border-radius: 13px;
+  border: 1.5px solid #e2e8f0;
+  background-color: #f8fafc;
+  font-size: 15px;
+  transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+}
+.sx-card .inp:hover {
+  border-color: #cbd5e1;
+}
+.sx-card .inp:focus {
+  outline: none;
+  border-color: var(--primary);
+  background-color: #fff;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.sx-card .inp[aria-invalid='true'] {
+  border-color: #dc2626;
+}
+/* Field icons: an envelope for e-mail, a padlock for passwords. */
+.sx-card input.inp[type='email'],
+.sx-card .pw .inp {
+  padding-left: 46px;
+  background-repeat: no-repeat;
+  background-position: 16px center;
+  background-size: 18px 18px;
+}
+.sx-card input.inp[type='email'] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2.5'/%3E%3Cpath d='m4 7 8 6 8-6'/%3E%3C/svg%3E");
+}
+.sx-card .pw .inp {
+  padding-right: 64px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4.5' y='10.5' width='15' height='10' rx='2.5'/%3E%3Cpath d='M8 10.5V8a4 4 0 0 1 8 0v2.5'/%3E%3C/svg%3E");
+}
+.sx-card .pw button {
+  right: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.sx-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+  margin-top: -6px;
+}
+.sx-link {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--primary) !important;
+  text-decoration: none;
+}
+.sx-link:hover {
+  text-decoration: underline;
+}
+.sx-caps {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b45309;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  animation: sx-pop 0.3s var(--sx-spring) both;
+}
+.sx-card .btn.primary {
+  position: relative;
+  min-height: 52px;
+  border: 0;
+  border-radius: 14px;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 82%, #fff), var(--primary) 45%, var(--primary-600));
+  box-shadow: 0 16px 32px -16px color-mix(in srgb, var(--primary) 85%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+  transition: transform 0.25s var(--sx-ease), box-shadow 0.25s, filter 0.25s;
+}
+.sx-card .btn.primary::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60%;
+  width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  transform: skewX(-18deg);
+  transition: left 0.7s var(--sx-ease);
+}
+.sx-card .btn.primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 22px 40px -18px color-mix(in srgb, var(--primary) 90%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.sx-card .btn.primary:hover:not(:disabled)::after {
+  left: 120%;
+}
+.sx-card .btn.primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.99);
+}
+.sx-card .btn.primary:disabled {
+  opacity: 0.8;
+  cursor: progress;
+}
+.sx-card .btn.sx-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.sx-submit .lp-icon {
+  transition: transform 0.3s var(--sx-ease);
+}
+.sx-submit:hover .lp-icon {
+  transform: translateX(4px);
+}
+.sx-spin {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: sx-spin 0.7s linear infinite;
+}
+@keyframes sx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sx-shake {
+  animation: sx-shake 0.45s var(--sx-ease);
+}
+@keyframes sx-shake {
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+/* Other buttons on these pages (choosing a project, a second step) */
+.sx-card .btn.block:not(.primary) {
+  border-radius: 14px;
+  border: 1.5px solid #e2e8f0;
+  transition: border-color 0.2s, transform 0.25s var(--sx-ease), box-shadow 0.25s;
+}
+.sx-card .btn.block:not(.primary):hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px -18px color-mix(in srgb, var(--primary) 70%, transparent);
+}
+.sx-card .notice {
+  border-radius: 12px;
+}
+.sx-note {
+  margin: 18px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--sx-line);
+  font-size: 13px;
+  color: var(--sx-slate);
+}
+.sx-foot,
+.sx-help,
+.sx-copy {
+  margin: 0;
+  max-width: 440px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--sx-slate);
+}
+.sx-foot a,
+.sx-help a {
+  font-weight: 700;
+  color: var(--primary);
+}
+.sx-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.sx-copy {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+@keyframes sx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes sx-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ── Smaller screens: the brand panel becomes a band above the card ───────────── */
+@media (max-width: 1100px) {
+  .sx-aside-in {
+    padding: 36px 40px 40px;
+  }
+  .sx-toasts {
+    width: 240px;
+  }
+}
+@media (max-width: 959px) {
+  .sx {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .sx-aside {
+    position: relative;
+    height: auto;
+    min-height: 0;
+  }
+  .sx-aside-in {
+    padding: 20px 20px 92px;
+    gap: 22px;
+  }
+  .sx-visual,
+  .sx-points,
+  .sx-lead {
+    display: none;
+  }
+  .sx-pitch {
+    margin-top: 0;
+  }
+  .sx-hero {
+    font-size: 27px;
+  }
+  .sx-main {
+    justify-content: flex-start;
+    padding: 0 16px 28px;
+    background: #f6f7fb;
+  }
+  .sx-card {
+    margin-top: -64px;
+    position: relative;
+  }
+}
+@media (max-width: 480px) {
+  .sx-card {
+    padding: 28px 22px 26px;
+    border-radius: 22px;
+  }
+  .sx-card h1 {
+    font-size: 26px;
+  }
+  .sx-aside-brand small {
+    display: none;
+  }
+}
+/* The smallest phones: the Home link keeps its arrow, its word is for screen readers only. */
+@media (max-width: 379px) {
+  .sx-home {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .sx-home span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* Reduced motion: a still scene, one notice shown. */
+@media (prefers-reduced-motion: reduce) {
+  .sx *,
+  .sx *::before,
+  .sx *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .sx-toast:first-child {
+    opacity: 1;
+  }
+}

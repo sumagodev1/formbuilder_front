@@ -1,37 +1,43 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { usePlatformInfo } from '../platform';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError, keys } from '../api';
-import { BrandMark, ErrorBox, Field, Notice, PasswordInput, SignOutButton, Spinner } from '../components/ui';
+import { ErrorBox, Field, Notice, PasswordInput, SignOutButton, Spinner } from '../components/ui';
+import { Icon } from '../landing/icons';
+import { AuthShowcase } from './AuthShowcase';
 import { useStaff, type MfaStep, type SignedIn } from './session';
 import { MfaSignInStep } from './TwoFactor';
+import './auth.css';
 
 /* The common sign-in of every project administrator and staff member, and the account pages around it. */
 
 export function AuthFrame({ title, sub, children, footer }: { title: string; sub?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   const info = usePlatformInfo();
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <div className="card">
-          <div className="auth-brand">
-            <BrandMark name={info.name} />
-            <strong>{info.name}</strong>
-          </div>
+    <div className="sx">
+      <AuthShowcase name={info.name} />
+      <main className="sx-main">
+        <div className="sx-card">
           <h1>{title}</h1>
-          {sub ? <p className="muted">{sub}</p> : null}
-          <div className="mt">{children}</div>
-          {info.loginNote ? <p className="small muted mt">{info.loginNote}</p> : null}
+          {sub ? <p className="sx-sub">{sub}</p> : null}
+          <div className="sx-body">{children}</div>
+          {info.loginNote ? <p className="sx-note">{info.loginNote}</p> : null}
         </div>
-        {footer ? <p className="center small muted mt">{footer}</p> : null}
+        {footer ? <p className="sx-foot">{footer}</p> : null}
         {info.supportEmail || info.supportPhone ? (
-          <p className="center small muted mt">
-            Need help? {info.supportEmail ? <a href={`mailto:${info.supportEmail}`}>{info.supportEmail}</a> : null}
-            {info.supportEmail && info.supportPhone ? ' · ' : ''}
-            {info.supportPhone ? <a href={`tel:${info.supportPhone.replace(/[^\d+]/g, '')}`}>{info.supportPhone}</a> : null}
+          <p className="sx-help">
+            <Icon name="chat" size={14} />
+            <span>
+              Need help? {info.supportEmail ? <a href={`mailto:${info.supportEmail}`}>{info.supportEmail}</a> : null}
+              {info.supportEmail && info.supportPhone ? ' · ' : ''}
+              {info.supportPhone ? <a href={`tel:${info.supportPhone.replace(/[^\d+]/g, '')}`}>{info.supportPhone}</a> : null}
+            </span>
           </p>
         ) : null}
-      </div>
+        <p className="sx-copy">
+          © {new Date().getFullYear()} {info.name}
+        </p>
+      </main>
     </div>
   );
 }
@@ -39,6 +45,8 @@ export function AuthFrame({ title, sub, children, footer }: { title: string; sub
 function useForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  /* Failed attempts so far: a new message (and its shake) for each one. */
+  const [failures, setFailures] = useState(0);
   const run = async (e: FormEvent, fn: () => Promise<void>) => {
     e.preventDefault();
     setBusy(true);
@@ -47,12 +55,13 @@ function useForm() {
       await fn();
     } catch (err) {
       setError(err);
+      setFailures((n) => n + 1);
     } finally {
       setBusy(false);
     }
   };
   const fields = error instanceof ApiError ? error.fields() : {};
-  return { busy, error, run, fields };
+  return { busy, error, run, fields, failures };
 }
 
 export function LoginPage() {
@@ -63,7 +72,11 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   /* The password was right: the two-factor step comes next. */
   const [step, setStep] = useState<MfaStep | null>(null);
+  const [caps, setCaps] = useState(false);
   const f = useForm();
+  const capsLock = (e: KeyboardEvent<HTMLFormElement>) => {
+    if ((e.target as HTMLElement).closest?.('.pw')) setCaps(e.getModifierState('CapsLock'));
+  };
   const go = (r: SignedIn) => {
     const from = (location.state as { from?: string } | null)?.from;
     if (r.mustChangePassword) navigate('/manage/change-password');
@@ -90,9 +103,12 @@ export function LoginPage() {
       </AuthFrame>
     );
   return (
-    <AuthFrame title="Sign in" sub="One sign-in for every project you work on." footer={<Link to="/manage/forgot-password">Forgot your password?</Link>}>
+    <AuthFrame title="Welcome back" sub="Sign in to your workspace. One account for every project you work on." footer="Accounts are created by invitation from your project administrator.">
       <form
-        className="stack"
+        className="stack sx-signin"
+        aria-busy={f.busy}
+        onKeyDown={capsLock}
+        onKeyUp={capsLock}
         onSubmit={(e) =>
           f.run(e, async () => {
             const r = await s.login(email, password);
@@ -102,14 +118,40 @@ export function LoginPage() {
         }
       >
         <Field label="Email" required error={f.fields.email}>
-          <input className="inp" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+          <input className="inp" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@organisation.org" autoFocus />
         </Field>
         <Field label="Password" required error={f.fields.password}>
           <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
         </Field>
-        <ErrorBox error={f.error} />
-        <button className="btn primary block" disabled={f.busy}>
-          {f.busy ? 'Signing in…' : 'Sign in'}
+        <div className="sx-row">
+          {caps ? (
+            <span className="sx-caps" role="status">
+              <Icon name="arrowUp" size={13} /> Caps Lock is on
+            </span>
+          ) : (
+            <span />
+          )}
+          <Link className="sx-link" to="/manage/forgot-password">
+            Forgot password?
+          </Link>
+        </div>
+        {f.error ? (
+          <div className="sx-shake" key={f.failures}>
+            <ErrorBox error={f.error} />
+          </div>
+        ) : null}
+        <button className="btn primary block sx-submit" disabled={f.busy}>
+          {f.busy ? (
+            <>
+              <span className="sx-spin" aria-hidden="true" />
+              Signing in…
+            </>
+          ) : (
+            <>
+              Sign in
+              <Icon name="arrowRight" size={18} />
+            </>
+          )}
         </button>
       </form>
     </AuthFrame>

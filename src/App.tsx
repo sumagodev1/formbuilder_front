@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
-import { BrandMark, Spinner, ToastProvider } from './components/ui';
+import { Spinner, ToastProvider } from './components/ui';
 import ApplicationsPage, { ApplicationDetailPage } from './manage/Applications';
 import { AcceptInvitePage, ChangePasswordPage, ForgotPasswordPage, LoginPage, ResetPasswordPage, SelectProjectPage } from './manage/AuthPages';
 import DashboardPage from './manage/Dashboard';
@@ -14,7 +14,7 @@ import { RolesPage, UsersPage } from './manage/People';
 import { ProfilePage, SecurityPage } from './manage/Security';
 import { RequireStaff, StaffProvider, useStaff } from './manage/session';
 import FormPage from './public/FormPage';
-import { PlatformInfoProvider, usePlatformInfo } from './platform';
+import { PlatformInfoProvider } from './platform';
 
 /*
  * One deployment, three parts:
@@ -28,6 +28,8 @@ import { PlatformInfoProvider, usePlatformInfo } from './platform';
 const WebsitePage = lazy(() => import('./manage/Website'));
 const ProjectHome = lazy(() => import('./public/ProjectHome'));
 const SuperAdminApp = lazy(() => import('./super-admin/SuperAdminApp'));
+/* The public homepage: its own chunk, styles and animations, loaded only at /. */
+const LandingPage = lazy(() => import('./landing/LandingPage'));
 const lazyPage = (el: JSX.Element) => <Suspense fallback={<Spinner />}>{el}</Suspense>;
 
 /* A workspace page: the member's permission, and its module of the project's plan. */
@@ -48,7 +50,7 @@ export default function App() {
     <PlatformInfoProvider>
     <ToastProvider>
       <Routes>
-        <Route path="/" element={<Landing />} />
+        <Route path="/" element={<Suspense fallback={<div style={{ minHeight: '100vh', background: '#F8F9FC' }} />}><LandingPage /></Suspense>} />
         <Route
           path="/super-admin/*"
           element={lazyPage(<SuperAdminApp />)}
@@ -99,46 +101,6 @@ export default function App() {
       </Routes>
     </ToastProvider>
     </PlatformInfoProvider>
-  );
-}
-
-function Landing() {
-  const info = usePlatformInfo();
-  return (
-    <div className="landing">
-      <header className="topbar landing-nav">
-        <div className="row">
-          <BrandMark name={info.name} />
-          <strong className="topbar-title">{info.name}</strong>
-        </div>
-        <div className="row">
-          <Link className="btn" to="/manage/login">Staff sign-in</Link>
-        </div>
-      </header>
-      <section className="landing-hero">
-        <h1>{info.landingHeadline || info.tagline}</h1>
-        <p>{info.landingText || 'One platform for every programme: internships, scholarships, recruitment, training, admissions, surveys and feedback. Each project gets its own forms, branding, schedule, users, permissions and dashboards.'}</p>
-        <div className="row" style={{ justifyContent: 'center', marginTop: 22 }}>
-          <Link className="btn primary" to="/manage/login">Sign in to your workspace</Link>
-        </div>
-      </section>
-      <section className="feature-grid">
-        {[
-          ['Dynamic form builder', 'Pages, sections, 25 field types, conditional logic, calculations, master data and versioned publishing.'],
-          ['Your own public address', 'Every project and form is reachable at a clean path such as /internshipprogram or /internshipprogram/feedback.'],
-          ['Schedules and caps', 'Opening and closing times in your time zone, pause and maintenance messages, targets and hard caps.'],
-          ['Secure by design', 'Strict project isolation, custom roles with field-level access, masked sensitive data and a full activity log.'],
-          ['Live dashboards', 'Configurable columns, filters, cards and charts from real data, with Excel, PDF and CSV exports.'],
-          ['Candidate friendly', 'Autosave, resume later, file uploads, progress tracking and an acknowledgement on submission.'],
-        ].map(([t, d], i) => (
-          <div key={t} className="card">
-            <span className="feature-icon" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
-            <h3>{t}</h3>
-            <p className="muted" style={{ margin: '8px 0 0' }}>{d}</p>
-          </div>
-        ))}
-      </section>
-    </div>
   );
 }
 
