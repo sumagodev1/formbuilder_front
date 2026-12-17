@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, keys, onUnauthorized, saved, type Options } from '../api';
 import { check, emailProblem, nameProblem, passwordProblem, phoneProblem } from '../components/checks';
-import { Badge, BrandMark, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, PasswordInput, SignOutButton, Spinner, UserChip, fmtBytes, fmtDate, useAsync, useConfirm, useToast, timeZones } from '../components/ui';
+import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, PasswordInput, Spinner, fmtBytes, fmtDate, useAsync, useConfirm, useToast, timeZones } from '../components/ui';
 import { AuthFrame } from '../manage/AuthPages';
 import { mixColour, PLATFORM_DEFAULTS, usePlatformInfo, useReloadPlatformInfo } from '../platform';
 import type { Subscription } from '../components/plan-ui';
 import { planStatusLabel } from '../engine';
+import { ProjectAvatar } from './console/ProjectAvatar';
 import { ProjectStatusBadge, SubscriptionCard, SubscriptionFields, subscriptionProblems, usePlans, type SubscriptionValue } from './Plans';
 
 /*
@@ -111,60 +112,6 @@ export function PlatformLogin() {
   );
 }
 
-export function PlatformLayout() {
-  const p = usePlatform();
-  const brand = usePlatformInfo();
-  const navigate = useNavigate();
-  /* The sidebar on a phone: opened by the menu button, closed by a link or a tap beside it. */
-  const [open, setOpen] = useState(false);
-  if (p.loading) return <Spinner />;
-  if (!p.admin) return <Navigate to="/super-admin/login" replace />;
-  return (
-    <div className="shell">
-      <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Platform">
-        <div className="brand">
-          <BrandMark name={brand.name} />
-          <span className="brand-name">{brand.name}</span>
-        </div>
-        <nav onClick={() => setOpen(false)}>
-          <NavLink to="/super-admin" end>Dashboard</NavLink>
-          <NavLink to="/super-admin/projects">Projects</NavLink>
-          <NavLink to="/super-admin/plans">Subscription plans</NavLink>
-          <NavLink to="/super-admin/people">People</NavLink>
-          <div className="section">Project Admin Management</div>
-          <NavLink to="/super-admin/project-admins">Project Admins</NavLink>
-          <NavLink to="/super-admin/admin-roles">Roles &amp; Permissions</NavLink>
-          <NavLink to="/super-admin/access">Access Management</NavLink>
-          <NavLink to="/super-admin/sessions">Session Management</NavLink>
-          <NavLink to="/super-admin/admin-security">Security &amp; 2FA Settings</NavLink>
-          <NavLink to="/super-admin/security-log">Security Audit Log</NavLink>
-          <div className="section">Platform</div>
-          <NavLink to="/super-admin/admins">Super Admins</NavLink>
-          <NavLink to="/super-admin/activity">Platform activity</NavLink>
-          <NavLink to="/super-admin/settings">Platform settings</NavLink>
-          <NavLink to="/super-admin/security">My password</NavLink>
-        </nav>
-      </aside>
-      {open ? <div className="sidebar-backdrop" onClick={() => setOpen(false)} aria-hidden="true" /> : null}
-      <div className="main">
-        <header className="topbar">
-          <div className="row">
-            <button className="btn sm menu-toggle" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Menu">
-              ☰
-            </button>
-            <strong className="topbar-title">Platform administration</strong>
-          </div>
-          <div className="row">
-            <UserChip name={p.admin.name} email={p.admin.email} />
-            <SignOutButton onSignOut={async () => { await p.signOut(); navigate('/super-admin/login'); }}>You will need to sign in again to use the console. Anything you have not saved will be lost.</SignOutButton>
-          </div>
-        </header>
-        <div className="content"><Outlet /></div>
-      </div>
-    </div>
-  );
-}
-
 /* The groups of projects the dashboard counts; the projects list filters by the same ones (?scope=…). */
 export const PROJECT_GROUPS: Record<string, string> = {
   active: 'Active and not expired',
@@ -190,25 +137,6 @@ export function platformCards(t: Record<string, number>): [string, number, strin
     ['Active plans', t.plans!, '/super-admin/plans?show=ACTIVE'],
     ['Plans expiring in 30 days', t.expiring_30d!, `${projects}?scope=expiring`],
   ];
-}
-
-export function PlatformDashboard() {
-  const d = useAsync(async () => (await papi<{ totals: Record<string, number>; topProjects: { id: string; name: string; code: string; status: string; expired: boolean; submissions: number; drafts: number; last_activity: string | null }[] }>('/platform/dashboard')).data, []);
-  if (!d.data) return d.error ? <ErrorBox error={d.error} /> : <Spinner />;
-  const t = d.data.totals;
-  return (
-    <>
-      <PageHead title="Platform dashboard" sub="Aggregate usage across projects. Candidate answers are never shown here." actions={<Link className="btn primary" to="/super-admin/projects/new">New project</Link>} />
-      <div className="stats mb">{platformCards(t).map(([l, v, to]) => <Link key={l} className="stat" to={to}><div className="label">{l}</div><div className="value">{v}</div></Link>)}</div>
-      <div className="card flush table-wrap">
-        <div className="card-head" style={{ padding: '14px 18px 0' }}><h2>Projects by submissions</h2></div>
-        <table className="table">
-          <thead><tr><th>Project</th><th>Status</th><th>Submissions</th><th>Drafts</th><th>Last activity</th></tr></thead>
-          <tbody>{d.data.topProjects.map((p) => <tr key={p.id}><td><Link to={`/super-admin/projects/${p.id}`}>{p.name}</Link> <span className="small muted">{p.code}</span></td><td><StatusBadge status={p.status} expired={p.expired} /></td><td>{p.submissions}</td><td>{p.drafts}</td><td className="small">{fmtDate(p.last_activity)}</td></tr>)}</tbody>
-        </table>
-      </div>
-    </>
-  );
 }
 
 const StatusBadge = ProjectStatusBadge;
@@ -289,7 +217,12 @@ export function PlatformProjects() {
                 {list.data.data.map((p) => (
                   <tr key={p.id}>
                     <td className="mono small">{p.code}</td>
-                    <td><Link to={`/super-admin/projects/${p.id}`}><strong>{p.name}</strong></Link></td>
+                    <td>
+                      <Link className="sa-proj" to={`/super-admin/projects/${p.id}`}>
+                        <ProjectAvatar name={p.name} seed={p.id} />
+                        <span className="sa-proj-name">{p.name}</span>
+                      </Link>
+                    </td>
                     <td className="mono small">/{p.slug}</td>
                     <td><StatusBadge status={p.status} expired={p.expired} /></td>
                     <td>{p.stats?.published_forms ?? 0} / {p.stats?.forms ?? 0}</td>
@@ -813,7 +746,7 @@ export function PlatformSettingsPage() {
             <div className="grid3">
               {colour('primaryColor', 'Main colour (buttons, active items)')}
               {colour('accentColor', 'Accent colour (lines, highlights)')}
-              {colour('sidebarColor', 'Sidebar colour')}
+              {colour('sidebarColor', 'Sidebar colour (project workspace)')}
             </div>
             <div className="row">
               <button type="button" className="btn sm" onClick={() => setV((o) => ({ ...o, primaryColor: PLATFORM_DEFAULTS.primaryColor, accentColor: PLATFORM_DEFAULTS.accentColor, sidebarColor: PLATFORM_DEFAULTS.sidebarColor }))}>
@@ -824,7 +757,7 @@ export function PlatformSettingsPage() {
           <div className="card stack">
             <h2>Support and texts</h2>
             <div className="grid2">
-              <Field label="Support e-mail" error={fields.supportEmail}>
+              <Field label="Support e-mail" error={fields.supportEmail} hint="Given in the plan-expiry reminders sent to project administrators">
                 <input className="inp" type="email" value={v.supportEmail ?? ''} onChange={(e) => set('supportEmail', e.target.value)} />
               </Field>
               <Field label="Support phone" error={fields.supportPhone} hint="Optional. With country code if needed, e.g. +91 20 1234 5678">

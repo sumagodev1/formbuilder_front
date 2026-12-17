@@ -49,7 +49,11 @@ export const usePlans = () => useAsync(async () => (await papi<Plan[]>('/platfor
  * expiry has passed is expired (closed until renewed). An inactive or archived project stays inactive or archived.
  */
 export const ProjectStatusBadge = ({ status, expired }: { status: string; expired?: boolean }) =>
-  status === 'ACTIVE' && expired ? <Badge tone="red">Expired</Badge> : <Badge tone={status === 'ACTIVE' ? 'green' : status === 'INACTIVE' ? 'amber' : undefined}>{status.toLowerCase()}</Badge>;
+  status === 'ACTIVE' && expired ? (
+    <Badge tone="red">Expired</Badge>
+  ) : (
+    <Badge tone={status === 'ACTIVE' ? 'green' : status === 'INACTIVE' ? 'amber' : undefined}>{status.charAt(0) + status.slice(1).toLowerCase()}</Badge>
+  );
 
 /* "2026-12-07T10:30" + days, in the same time zone (the value of a datetime-local input). */
 export function daysFromNowIn(timeZone: string, days: number): string {

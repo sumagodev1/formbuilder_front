@@ -683,7 +683,6 @@
   color: var(--sx-slate);
 }
 .sx-foot,
-.sx-help,
 .sx-copy {
   margin: 0;
   max-width: 440px;
@@ -691,15 +690,9 @@
   font-size: 13.5px;
   color: var(--sx-slate);
 }
-.sx-foot a,
-.sx-help a {
+.sx-foot a {
   font-weight: 700;
   color: var(--primary);
-}
-.sx-help {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
 }
 .sx-copy {
   margin-top: 6px;

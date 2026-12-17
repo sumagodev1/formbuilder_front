@@ -24,16 +24,6 @@ export function AuthFrame({ title, sub, children, footer }: { title: string; sub
           {info.loginNote ? <p className="sx-note">{info.loginNote}</p> : null}
         </div>
         {footer ? <p className="sx-foot">{footer}</p> : null}
-        {info.supportEmail || info.supportPhone ? (
-          <p className="sx-help">
-            <Icon name="chat" size={14} />
-            <span>
-              Need help? {info.supportEmail ? <a href={`mailto:${info.supportEmail}`}>{info.supportEmail}</a> : null}
-              {info.supportEmail && info.supportPhone ? ' · ' : ''}
-              {info.supportPhone ? <a href={`tel:${info.supportPhone.replace(/[^\d+]/g, '')}`}>{info.supportPhone}</a> : null}
-            </span>
-          </p>
-        ) : null}
         <p className="sx-copy">
           © {new Date().getFullYear()} {info.name}
         </p>

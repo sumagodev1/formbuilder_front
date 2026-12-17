@@ -49,7 +49,7 @@ function Landing() {
         <Hero />
         <UseCaseMarquee onPick={pickUseCase} />
         <Suspense fallback={<div className="lp-below-wait" aria-hidden="true" />}>
-          <BelowFold info={info} pick={pick} />
+          <BelowFold pick={pick} />
         </Suspense>
       </main>
       <FloatingControls />
