@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, keys, type Options } from '../api';
 import { ActivityTable, B, DateRange, DAY, dayStart, detailLines, fieldNames, humanize, listOf, personOf, textOf, useAddressFilters, UUID_RE, Who, type Described, type Tone } from '../components/activity';
 import { Empty, ErrorBox, PageHead, Pager, Spinner, fmtDate, useAsync } from '../components/ui';
-import { usePlatform } from './SuperAdmin';
+import { usePlatform, useSubscriptions } from './SuperAdmin';
 import { describeSecurity } from './admin-shared';
 
 /*
@@ -271,10 +271,13 @@ export function describeActivity(r: ActivityRow): Described {
 
 export function PlatformActivity() {
   const me = usePlatform().admin?.id ?? null;
+  /* Without subscriptions there is no plan filter (past plan changes stay in the list). */
+  const subscriptions = useSubscriptions();
+  const kinds = subscriptions ? ACTIVITY_KINDS : ACTIVITY_KINDS.filter(([k]) => k !== 'plans');
   const f = useAddressFilters<'search' | 'kind' | 'adminId' | 'from' | 'to'>();
   const { page } = f;
   const search = f.pick('search');
-  const kind = f.pick('kind', (v) => ACTIVITY_KINDS.some(([k]) => k === v));
+  const kind = f.pick('kind', (v) => kinds.some(([k]) => k === v));
   const adminId = f.pick('adminId', (v) => UUID_RE.test(v));
   const from = f.pick('from', (v) => DAY.test(v));
   const to = f.pick('to', (v) => DAY.test(v));
@@ -291,12 +294,12 @@ export function PlatformActivity() {
 
   return (
     <>
-      <PageHead title="Platform activity" sub="What Super Admins did on the platform: sign-ins, projects, administrators, plans and settings. Newest first." />
+      <PageHead title="Platform activity" sub={`What Super Admins did on the platform: sign-ins, projects, administrators, ${subscriptions ? 'plans and settings' : 'settings and people'}. Newest first.`} />
       <div className="card mb row">
-        <input className="inp" style={{ width: 300 }} type="search" placeholder="Search person, project, plan or IP" value={search} onChange={(e) => f.update({ search: e.target.value })} aria-label="Search" />
+        <input className="inp" style={{ width: 300 }} type="search" placeholder={subscriptions ? 'Search person, project, plan or IP' : 'Search person, project or IP'} value={search} onChange={(e) => f.update({ search: e.target.value })} aria-label="Search" />
         <select className="inp" style={{ width: 200 }} value={kind} onChange={(e) => f.update({ kind: e.target.value })} aria-label="Kind of activity">
           <option value="">Every kind of activity</option>
-          {ACTIVITY_KINDS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {kinds.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
         <select className="inp" style={{ width: 200 }} value={adminId} onChange={(e) => f.update({ adminId: e.target.value })} aria-label="Super Admin">
           <option value="">Every Super Admin</option>

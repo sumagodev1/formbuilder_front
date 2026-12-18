@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { PlatformAdmins, PlatformDashboard, PlatformLayout, PlatformLogin, PlatformNewProject, PlatformProject, PlatformProjects, PlatformProvider, PlatformSecurity, PlatformSettingsPage } from './SuperAdmin';
+import { PlatformAdmins, PlatformDashboard, PlatformLayout, PlatformLogin, PlatformNewProject, PlatformProject, PlatformProjects, PlatformProvider, PlatformSecurity, PlatformSettingsPage, WithSubscriptions } from './SuperAdmin';
 import { PlatformActivity } from './Activity';
 import { PlatformPlanEdit, PlatformPlans } from './Plans';
 import { PlatformProjectAdmin, PlatformProjectAdmins } from './ProjectAdmins';
@@ -19,8 +19,8 @@ export default function SuperAdminApp() {
           <Route path="projects" element={<PlatformProjects />} />
           <Route path="projects/new" element={<PlatformNewProject />} />
           <Route path="projects/:id" element={<PlatformProject />} />
-          <Route path="plans" element={<PlatformPlans />} />
-          <Route path="plans/:id" element={<PlatformPlanEdit />} />
+          <Route path="plans" element={<WithSubscriptions><PlatformPlans /></WithSubscriptions>} />
+          <Route path="plans/:id" element={<WithSubscriptions><PlatformPlanEdit /></WithSubscriptions>} />
           <Route path="people" element={<PlatformPeople />} />
           <Route path="people/settings" element={<PlatformPeopleSettings />} />
           <Route path="people/:id" element={<PlatformPerson />} />

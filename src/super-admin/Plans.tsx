@@ -42,7 +42,8 @@ const COLUMN: Record<PlanLimitKey, 'max_forms' | 'max_submissions' | 'max_users'
   maxStorageMb: 'max_storage_mb',
 };
 
-export const usePlans = () => useAsync(async () => (await papi<Plan[]>('/platform/plans')).data, []);
+/* The plans (`enabled` false: none, nothing is fetched). */
+export const usePlans = (enabled = true) => useAsync(async () => (enabled ? (await papi<Plan[]>('/platform/plans')).data : []), [enabled]);
 
 /*
  * A project's status as the list filters it: a status set by hand wins over the expiry, and an active project whose

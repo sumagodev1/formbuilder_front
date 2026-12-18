@@ -19,6 +19,8 @@ interface Admin {
   id: string;
   name: string;
   email: string;
+  /* Subscription plans switched on on the server (off: no plans, expiry or limits anywhere in the console). */
+  subscriptions?: boolean;
 }
 interface PlatformState {
   admin: Admin | null;
@@ -33,6 +35,13 @@ interface PlatformState {
 }
 const Ctx = createContext<PlatformState>({ admin: null, loading: true, notice: null, reload: async () => undefined, signOut: async () => undefined, endSession: () => undefined, clearNotice: () => undefined });
 export const usePlatform = () => useContext(Ctx);
+/* Whether the console shows subscription plans, expiry and limits (the server says; shown until it has). */
+export const useSubscriptions = () => usePlatform().admin?.subscriptions !== false;
+
+/* A page of the plans, only while subscriptions are on; otherwise the dashboard. */
+export function WithSubscriptions({ children }: { children: ReactNode }) {
+  return useSubscriptions() ? <>{children}</> : <Navigate to="/super-admin" replace />;
+}
 
 export function PlatformProvider({ children }: { children: ReactNode }) {
   const [admin, setAdmin] = useState<Admin | null>(null);
@@ -113,6 +122,7 @@ export function PlatformLogin() {
 
 export function PlatformLayout() {
   const p = usePlatform();
+  const subscriptions = useSubscriptions();
   const brand = usePlatformInfo();
   const navigate = useNavigate();
   /* The sidebar on a phone: opened by the menu button, closed by a link or a tap beside it. */
@@ -129,7 +139,7 @@ export function PlatformLayout() {
         <nav onClick={() => setOpen(false)}>
           <NavLink to="/super-admin" end>Dashboard</NavLink>
           <NavLink to="/super-admin/projects">Projects</NavLink>
-          <NavLink to="/super-admin/plans">Subscription plans</NavLink>
+          {subscriptions ? <NavLink to="/super-admin/plans">Subscription plans</NavLink> : null}
           <NavLink to="/super-admin/people">People</NavLink>
           <div className="section">Project Admin Management</div>
           <NavLink to="/super-admin/project-admins">Project Admins</NavLink>
@@ -171,35 +181,40 @@ export const PROJECT_GROUPS: Record<string, string> = {
   inactive: 'Inactive or expired',
   expiring: 'Plan expiring in 30 days',
 };
+/* Without subscriptions nothing expires: active and inactive go by the status alone. */
+const GROUPS_WITHOUT_PLANS: Record<string, string> = { active: 'Active', inactive: 'Inactive' };
+export const projectGroups = (subscriptions: boolean) => (subscriptions ? PROJECT_GROUPS : GROUPS_WITHOUT_PLANS);
 
 /*
  * The dashboard cards: [label, count, where it leads]. A group of projects opens the projects list filtered to it; a
  * total of forms, applications or staff opens the projects list, which gives it per project.
  */
-export function platformCards(t: Record<string, number>): [string, number, string][] {
+export function platformCards(t: Record<string, number>, subscriptions = true): [string, number, string][] {
   const projects = '/super-admin/projects';
-  return [
+  const cards: [string, number, string][] = [
     ['Projects', t.projects!, projects],
     ['Active projects', t.active_projects!, `${projects}?scope=active`],
-    ['Inactive / expired', t.inactive_projects!, `${projects}?scope=inactive`],
+    [subscriptions ? 'Inactive / expired' : 'Inactive projects', t.inactive_projects!, `${projects}?scope=inactive`],
     ['Published forms', t.published_forms!, projects],
     ['Submissions', t.submissions!, projects],
     ['Submissions (7 days)', t.submissions_7d!, projects],
     ['Drafts', t.drafts!, projects],
     ['Staff users', t.staff_users!, projects],
-    ['Active plans', t.plans!, '/super-admin/plans?show=ACTIVE'],
-    ['Plans expiring in 30 days', t.expiring_30d!, `${projects}?scope=expiring`],
   ];
+  if (subscriptions)
+    cards.push(['Active plans', t.plans!, '/super-admin/plans?show=ACTIVE'], ['Plans expiring in 30 days', t.expiring_30d!, `${projects}?scope=expiring`]);
+  return cards;
 }
 
 export function PlatformDashboard() {
+  const subscriptions = useSubscriptions();
   const d = useAsync(async () => (await papi<{ totals: Record<string, number>; topProjects: { id: string; name: string; code: string; status: string; expired: boolean; submissions: number; drafts: number; last_activity: string | null }[] }>('/platform/dashboard')).data, []);
   if (!d.data) return d.error ? <ErrorBox error={d.error} /> : <Spinner />;
   const t = d.data.totals;
   return (
     <>
       <PageHead title="Platform dashboard" sub="Aggregate usage across projects. Candidate answers are never shown here." actions={<Link className="btn primary" to="/super-admin/projects/new">New project</Link>} />
-      <div className="stats mb">{platformCards(t).map(([l, v, to]) => <Link key={l} className="stat" to={to}><div className="label">{l}</div><div className="value">{v}</div></Link>)}</div>
+      <div className="stats mb">{platformCards(t, subscriptions).map(([l, v, to]) => <Link key={l} className="stat" to={to}><div className="label">{l}</div><div className="value">{v}</div></Link>)}</div>
       <div className="card flush table-wrap">
         <div className="card-head" style={{ padding: '14px 18px 0' }}><h2>Projects by submissions</h2></div>
         <table className="table">
@@ -215,6 +230,8 @@ const StatusBadge = ProjectStatusBadge;
 
 /* The list's status filter: every project is in exactly one of them (see ProjectStatusBadge). */
 const PROJECT_STATUSES: [string, string][] = [['ACTIVE', 'Active'], ['EXPIRED', 'Expired'], ['INACTIVE', 'Inactive'], ['ARCHIVED', 'Archived']];
+/* Without subscriptions no project is expired. */
+const projectStatuses = (subscriptions: boolean) => (subscriptions ? PROJECT_STATUSES : PROJECT_STATUSES.filter(([s]) => s !== 'EXPIRED'));
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface ProjectRow {
@@ -237,12 +254,15 @@ export function PlatformProjects() {
    * going back from a project returns to the same list. A value the list does not know is ignored.
    */
   const [params, setParams] = useSearchParams();
+  const subscriptions = useSubscriptions();
+  const statuses = projectStatuses(subscriptions);
+  const groups = projectGroups(subscriptions);
   const known = (value: string | null, ok: (v: string) => boolean) => (value && ok(value) ? value : '');
   const page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
   const search = params.get('search') ?? '';
-  const status = known(params.get('status'), (v) => PROJECT_STATUSES.some(([s]) => s === v));
-  const scope = known(params.get('scope'), (v) => Object.prototype.hasOwnProperty.call(PROJECT_GROUPS, v));
-  const planId = known(params.get('planId'), (v) => v === 'none' || UUID_RE.test(v));
+  const status = known(params.get('status'), (v) => statuses.some(([s]) => s === v));
+  const scope = known(params.get('scope'), (v) => Object.prototype.hasOwnProperty.call(groups, v));
+  const planId = subscriptions ? known(params.get('planId'), (v) => v === 'none' || UUID_RE.test(v)) : '';
   const filtered = !!(search || status || scope || planId);
   /* Changing a filter goes back to the first page; typing does not add a history entry per letter. */
   const update = (changes: Partial<Record<'search' | 'status' | 'scope' | 'planId' | 'page', string>>) =>
@@ -252,7 +272,7 @@ export function PlatformProjects() {
       if (!('page' in changes)) next.delete('page');
       return next;
     }, { replace: true });
-  const plans = usePlans();
+  const plans = usePlans(subscriptions);
   const list = useAsync(
     async () => await papi<ProjectRow[]>('/platform/projects', { query: { page, limit: 25, search: search || undefined, status: status || undefined, scope: scope || undefined, planId: planId || undefined } }),
     [page, search, status, scope, planId],
@@ -264,15 +284,17 @@ export function PlatformProjects() {
         <input className="inp" style={{ width: 280 }} type="search" placeholder="Search name, code or path" value={search} onChange={(e) => update({ search: e.target.value })} aria-label="Search" />
         <select className="inp" style={{ width: 160 }} value={status} onChange={(e) => update({ status: e.target.value })} aria-label="Status">
           <option value="">Any status</option>
-          {PROJECT_STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
-        <select className="inp" style={{ width: 200 }} value={planId} onChange={(e) => update({ planId: e.target.value })} aria-label="Plan">
-          <option value="">Any plan</option>
-          <option value="none">No plan</option>
-          {plans.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.status !== 'ACTIVE' ? ` (${planStatusLabel(p.status).toLowerCase()})` : ''}</option>)}
-          {planId && planId !== 'none' && !plans.data?.some((p) => p.id === planId) ? <option value={planId}>{plans.data ? 'Unknown plan' : 'Loading plans…'}</option> : null}
-        </select>
-        {scope ? <span className="badge indigo">{PROJECT_GROUPS[scope]}<button type="button" className="chip-x" aria-label={`Remove filter: ${PROJECT_GROUPS[scope]}`} onClick={() => update({ scope: '' })}>×</button></span> : null}
+        {subscriptions ? (
+          <select className="inp" style={{ width: 200 }} value={planId} onChange={(e) => update({ planId: e.target.value })} aria-label="Plan">
+            <option value="">Any plan</option>
+            <option value="none">No plan</option>
+            {plans.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{p.status !== 'ACTIVE' ? ` (${planStatusLabel(p.status).toLowerCase()})` : ''}</option>)}
+            {planId && planId !== 'none' && !plans.data?.some((p) => p.id === planId) ? <option value={planId}>{plans.data ? 'Unknown plan' : 'Loading plans…'}</option> : null}
+          </select>
+        ) : null}
+        {scope ? <span className="badge indigo">{groups[scope]}<button type="button" className="chip-x" aria-label={`Remove filter: ${groups[scope]}`} onClick={() => update({ scope: '' })}>×</button></span> : null}
         {filtered ? <button type="button" className="btn ghost sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>Clear filters</button> : null}
       </div>
       <ErrorBox error={list.error} />
@@ -284,7 +306,7 @@ export function PlatformProjects() {
         <div className="card flush">
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Code</th><th>Project</th><th>Path</th><th>Status</th><th>Forms</th><th>Members</th><th>Submissions</th><th>Drafts</th><th>Plan / expiry</th></tr></thead>
+              <thead><tr><th>Code</th><th>Project</th><th>Path</th><th>Status</th><th>Forms</th><th>Members</th><th>Submissions</th><th>Drafts</th>{subscriptions ? <th>Plan / expiry</th> : null}</tr></thead>
               <tbody>
                 {list.data.data.map((p) => (
                   <tr key={p.id}>
@@ -296,7 +318,7 @@ export function PlatformProjects() {
                     <td>{p.stats?.members ?? 0}</td>
                     <td>{p.stats?.submitted ?? 0}</td>
                     <td>{p.stats?.drafts ?? 0}</td>
-                    <td className="small">{p.plan_name ?? 'No plan'}{p.plan_status && p.plan_status !== 'ACTIVE' ? ` (${planStatusLabel(p.plan_status).toLowerCase()})` : ''} · {p.expires_at ? `${p.expired ? 'expired' : 'expires'} ${fmtDate(p.expires_at, false)}` : 'no expiry'}</td>
+                    {subscriptions ? <td className="small">{p.plan_name ?? 'No plan'}{p.plan_status && p.plan_status !== 'ACTIVE' ? ` (${planStatusLabel(p.plan_status).toLowerCase()})` : ''} · {p.expires_at ? `${p.expired ? 'expired' : 'expires'} ${fmtDate(p.expires_at, false)}` : 'no expiry'}</td> : null}
                   </tr>
                 ))}
               </tbody>
@@ -318,6 +340,7 @@ interface CreatedProject {
 }
 
 export function PlatformNewProject() {
+  const subscriptions = useSubscriptions();
   const [v, setV] = useState({ name: '', slug: '', description: '', status: 'ACTIVE', timezone: 'Asia/Kolkata', adminName: '', adminEmail: '', mode: 'invite', password: '' });
   const [sub, setSub] = useState<SubscriptionValue>({ planId: '', maxForms: '', maxSubmissions: '', maxUsers: '', maxStorageMb: '', expiresLocal: '' });
   const [slugTouched, setSlugTouched] = useState(false);
@@ -356,7 +379,7 @@ export function PlatformNewProject() {
           /* Every rule the page can check itself at once (the server's wording); the server checks all of it again. */
           check({
             name: !v.name.trim() && 'Project name is required',
-            ...subscriptionProblems(sub, v.timezone),
+            ...(subscriptions ? subscriptionProblems(sub, v.timezone) : {}),
             'admin.name': nameProblem(v.adminName),
             'admin.email': emailProblem(v.adminEmail),
             'admin.password': v.mode === 'password' && passwordProblem(v.password),
@@ -369,13 +392,17 @@ export function PlatformNewProject() {
               description: v.description || null,
               status: v.status,
               timezone: v.timezone,
-              planId: sub.planId || null,
-              maxForms: num(sub.maxForms),
-              maxSubmissions: num(sub.maxSubmissions),
-              maxUsers: num(sub.maxUsers),
-              maxStorageMb: num(sub.maxStorageMb),
-              /* Wall-clock time in the project's time zone; the server converts it, as for form schedules. */
-              expiresLocal: sub.expiresLocal || null,
+              ...(subscriptions
+                ? {
+                    planId: sub.planId || null,
+                    maxForms: num(sub.maxForms),
+                    maxSubmissions: num(sub.maxSubmissions),
+                    maxUsers: num(sub.maxUsers),
+                    maxStorageMb: num(sub.maxStorageMb),
+                    /* Wall-clock time in the project's time zone; the server converts it, as for form schedules. */
+                    expiresLocal: sub.expiresLocal || null,
+                  }
+                : {}),
               admin: { name: v.adminName, email: v.adminEmail, mode: v.mode, password: v.mode === 'password' ? v.password : undefined },
             },
           });
@@ -398,10 +425,12 @@ export function PlatformNewProject() {
           <Field label="Status" error={fields.status}><select className="inp" value={v.status} onChange={(e) => set('status', e.target.value)}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></Field>
         </div>
       </div>
-      <div className="card">
-        <h3 className="mb">Subscription and limits (optional)</h3>
-        <SubscriptionFields value={sub} onChange={(x) => setSub((o) => ({ ...o, ...x }))} timezone={v.timezone} fields={fields} />
-      </div>
+      {subscriptions ? (
+        <div className="card">
+          <h3 className="mb">Subscription and limits (optional)</h3>
+          <SubscriptionFields value={sub} onChange={(x) => setSub((o) => ({ ...o, ...x }))} timezone={v.timezone} fields={fields} />
+        </div>
+      ) : null}
       <div className="card">
         <h3 className="mb">First administrator</h3>
         <div className="grid2">
@@ -441,6 +470,7 @@ interface ProjectDetail extends ProjectRow {
 }
 
 export function PlatformProject() {
+  const subscriptions = useSubscriptions();
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
@@ -478,8 +508,12 @@ export function PlatformProject() {
             <dt>Project code</dt><dd className="mono">{p.code}</dd>
             <dt>Description</dt><dd>{p.description ?? '—'}</dd>
             <dt>Time zone</dt><dd>{p.timezone}</dd>
-            <dt>Plan</dt><dd>{p.subscription.plan?.name ?? 'No plan'}</dd>
-            <dt>Expires</dt><dd>{p.expires_at ? `${fmtDate(p.expires_at)}${p.expired ? ' (expired)' : ''}` : 'Never'}</dd>
+            {subscriptions ? (
+              <>
+                <dt>Plan</dt><dd>{p.subscription.plan?.name ?? 'No plan'}</dd>
+                <dt>Expires</dt><dd>{p.expires_at ? `${fmtDate(p.expires_at)}${p.expired ? ' (expired)' : ''}` : 'Never'}</dd>
+              </>
+            ) : null}
             <dt>Storage used</dt><dd>{fmtBytes(p.storage_bytes)}</dd>
             <dt>Paths</dt><dd className="mono small">{p.aliases.map((a) => `/${a.slug}${a.is_primary ? '' : ' (old)'}`).join(', ')}</dd>
             <dt>Created</dt><dd>{fmtDate(p.created_at)}</dd>
@@ -508,7 +542,7 @@ export function PlatformProject() {
           </div>
         </div>
       </div>
-      <div className="mt"><SubscriptionCard projectId={p.id} timezone={p.timezone} subscription={p.subscription} onChanged={(x) => d.setData(x as ProjectDetail)} onEdit={() => setEdit(true)} /></div>
+      {subscriptions ? <div className="mt"><SubscriptionCard projectId={p.id} timezone={p.timezone} subscription={p.subscription} onChanged={(x) => d.setData(x as ProjectDetail)} onEdit={() => setEdit(true)} /></div> : null}
       {edit ? <EditProject p={p} onClose={() => setEdit(false)} onSaved={(x) => { setEdit(false); d.setData(x); toast('Saved'); }} /> : null}
       {addAdmin ? <AddAdmin projectId={p.id} onClose={() => setAddAdmin(false)} onDone={(url) => { setAddAdmin(false); setLink(url); d.reload(); }} /> : null}
       {confirm ? <Confirm title={confirm.title} danger={confirm.danger} confirmLabel={confirm.title} onConfirm={confirm.run} onClose={() => setConfirm(null)}>{confirm.body}</Confirm> : null}
@@ -517,6 +551,7 @@ export function PlatformProject() {
 }
 
 function EditProject({ p, onClose, onSaved }: { p: ProjectDetail; onClose: () => void; onSaved: (x: ProjectDetail) => void }) {
+  const subscriptions = useSubscriptions();
   /* The expiry is edited as wall-clock time of the project's time zone (as the server gives it). */
   const initialExpiry = p.expires_local ?? '';
   const [v, setV] = useState({ name: p.name, slug: p.slug, description: p.description ?? '' });
@@ -533,19 +568,24 @@ function EditProject({ p, onClose, onSaved }: { p: ProjectDetail; onClose: () =>
     setError(null);
     try {
       /* Only a changed expiry must be in the future: an expired project can still be edited in its other fields. */
-      check(subscriptionProblems(sub, p.timezone, expiryChanged));
+      if (subscriptions) check(subscriptionProblems(sub, p.timezone, expiryChanged));
       const r = await papi<ProjectDetail>(`/platform/projects/${p.id}`, {
         method: 'PATCH',
         body: {
           name: v.name,
           slug: v.slug,
           description: v.description || null,
-          planId: sub.planId || null,
-          maxForms: num(sub.maxForms),
-          maxSubmissions: num(sub.maxSubmissions),
-          maxUsers: num(sub.maxUsers),
-          maxStorageMb: num(sub.maxStorageMb),
-          ...(expiryChanged ? { expiresLocal: sub.expiresLocal || null } : {}),
+          /* Without subscriptions the plan and limits are not shown, so they are left as they are. */
+          ...(subscriptions
+            ? {
+                planId: sub.planId || null,
+                maxForms: num(sub.maxForms),
+                maxSubmissions: num(sub.maxSubmissions),
+                maxUsers: num(sub.maxUsers),
+                maxStorageMb: num(sub.maxStorageMb),
+                ...(expiryChanged ? { expiresLocal: sub.expiresLocal || null } : {}),
+              }
+            : {}),
         },
       });
       onSaved(r.data);
@@ -563,8 +603,12 @@ function EditProject({ p, onClose, onSaved }: { p: ProjectDetail; onClose: () =>
           <Field label="Public path" error={fields.slug} hint="The old path stays as a redirect of this project."><input className="inp mono" value={v.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} /></Field>
           <Field label="Description" className="w-full" error={fields.description}><textarea className="inp" value={v.description} onChange={(e) => set('description', e.target.value)} /></Field>
         </div>
-        <h3>Subscription and limits</h3>
-        <SubscriptionFields value={sub} onChange={(x) => setSub((o) => ({ ...o, ...x }))} timezone={p.timezone} fields={fields} currentPlanId={initialPlan || null} />
+        {subscriptions ? (
+          <>
+            <h3>Subscription and limits</h3>
+            <SubscriptionFields value={sub} onChange={(x) => setSub((o) => ({ ...o, ...x }))} timezone={p.timezone} fields={fields} currentPlanId={initialPlan || null} />
+          </>
+        ) : null}
         <ErrorBox error={error} inline={EDIT_PROJECT_FIELDS} />
       </div>
     </Modal>
