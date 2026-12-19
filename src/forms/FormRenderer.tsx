@@ -13,6 +13,7 @@ import {
 } from '../engine';
 import { Markdown } from '../components/Markdown';
 import { fmtBytes, useConfirm } from '../components/ui';
+import { Description } from '../components/Description';
 
 /*
  * Renders the pages of a form schema: the public form, the builder's preview and staff corrections use the same
@@ -99,7 +100,7 @@ function PageView(props: RendererProps & { page: PageDef; showTitle: boolean; ap
           ) : null}
         </div>
       ) : null}
-      {page.description && !props.showTitle && (!sectionIds || sectionIds.includes(on[0]?.id ?? '')) ? <Markdown text={page.description} className="muted" /> : null}
+      {page.description && !props.showTitle && (!sectionIds || sectionIds.includes(on[0]?.id ?? '')) ? <Description text={page.description} className="muted" /> : null}
       {on
         .filter((s) => !sectionIds || sectionIds.includes(s.id))
         .map((s) => (
@@ -114,7 +115,7 @@ function PageView(props: RendererProps & { page: PageDef; showTitle: boolean; ap
             ) : s.title && !sectionIds ? (
               <h3 className="section-title">{s.title}</h3>
             ) : null}
-            {s.description ? <Markdown text={s.description} className="muted small" /> : null}
+            {s.description ? <Description text={s.description} className="muted small" /> : null}
             <div className="grid">
               {s.fields.map((f) => {
                 if (isDecorative(f)) return <Decorative key={f.id} field={f} />;

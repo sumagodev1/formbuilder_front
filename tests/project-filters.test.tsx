@@ -38,11 +38,11 @@ describe('project status badge', () => {
     const { rerender } = render(<ProjectStatusBadge status="ACTIVE" expired />);
     expect(screen.getByText('Expired')).toBeInTheDocument();
     rerender(<ProjectStatusBadge status="INACTIVE" expired />);
-    expect(screen.getByText('inactive')).toBeInTheDocument();
+    expect(screen.getByText('Inactive')).toBeInTheDocument();
     rerender(<ProjectStatusBadge status="ARCHIVED" expired />);
-    expect(screen.getByText('archived')).toBeInTheDocument();
+    expect(screen.getByText('Archived')).toBeInTheDocument();
     rerender(<ProjectStatusBadge status="ACTIVE" />);
-    expect(screen.getByText('active')).toBeInTheDocument();
+    expect(screen.getByText('Active')).toBeInTheDocument();
   });
 });
 

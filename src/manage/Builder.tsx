@@ -34,6 +34,7 @@ import { REVIEW_MARK, stepAnswered, stepProblems, stepState, Stepper, wizardStep
 import type { FormDetail } from './Forms';
 import { sapi } from './common';
 import { useStaff } from './session';
+import { DescriptionField } from '../components/DescriptionField';
 
 /*
  * The form builder: pages → sections → fields, edited as one schema and saved as the form's draft version (optimistic:
@@ -520,7 +521,7 @@ function PageInspector({ page, editable, fields, onChange, onDelete, onMove, onD
     <fieldset disabled={!editable} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
       <h3>Page</h3>
       <Field label="Title" required><input className="inp" value={page.title} onChange={(e) => onChange({ ...page, title: e.target.value })} /></Field>
-      <Field label="Description"><textarea className="inp" value={page.description ?? ''} onChange={(e) => onChange({ ...page, description: e.target.value || undefined })} /></Field>
+      <DescriptionField key={page.id} narrow label="Description" max={2000} value={page.description ?? ''} onChange={(x) => onChange({ ...page, description: x || undefined })} />
       <ConditionEditor label="Show this page only when (page skipping)" value={page.visibleWhen} fields={fields} onChange={(c) => onChange({ ...page, visibleWhen: c })} />
       <div className="row">
         <button className="btn sm" disabled={!canMoveUp} onClick={() => onMove(-1)}>Move up</button>
@@ -542,7 +543,7 @@ function SectionEditor({ section, fields, onChange }: { section: PageDef['sectio
         <Modal title="Section" onClose={() => setOpen(false)} actions={<><button className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn primary" onClick={() => { onChange(v); setOpen(false); }}>Apply</button></>}>
           <div className="stack">
             <Field label="Title"><input className="inp" value={v.title ?? ''} onChange={(e) => setV({ ...v, title: e.target.value || undefined })} /></Field>
-            <Field label="Description"><textarea className="inp" value={v.description ?? ''} onChange={(e) => setV({ ...v, description: e.target.value || undefined })} /></Field>
+            <DescriptionField key={v.id} narrow label="Description" max={2000} value={v.description ?? ''} onChange={(x) => setV({ ...v, description: x || undefined })} />
             <ConditionEditor label="Show this section only when" value={v.visibleWhen} fields={fields} onChange={(c) => setV({ ...v, visibleWhen: c })} />
           </div>
         </Modal>

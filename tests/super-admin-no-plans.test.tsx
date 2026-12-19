@@ -58,16 +58,28 @@ const open = (path: string) =>
     </MemoryRouter>,
   );
 const PLAN_WORDS = /\bplans?\b|subscription|expir/i;
-const page = () => document.querySelector('.content')!.textContent ?? '';
+const page = () => document.querySelector('.sa-content')!.textContent ?? '';
 
 describe('Super Admin without subscriptions', () => {
-  it('dashboard: no plan menu or cards, and inactive projects instead of "inactive / expired"', async () => {
+  it('dashboard: no plan menu or card, and inactive projects instead of "inactive / expired"', async () => {
     open('/super-admin');
-    expect(await screen.findByText('Inactive projects')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: '1 inactive' })).toHaveAttribute('href', '/super-admin/projects?scope=inactive');
+    expect(screen.getByRole('img', { name: '3 projects: 2 active, 1 inactive' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Subscription plans' })).toBeNull();
     expect(screen.queryByText('Active plans')).toBeNull();
-    expect(screen.queryByText('Plans expiring in 30 days')).toBeNull();
     expect(page()).not.toMatch(PLAN_WORDS);
+    /* Not in the tooltips either. */
+    expect([...document.querySelectorAll('.sa-content [title]')].map((x) => x.getAttribute('title')).join(' ')).not.toMatch(PLAN_WORDS);
+  });
+
+  it('the search of the console does not offer the plans', async () => {
+    open('/super-admin');
+    await screen.findByRole('link', { name: '1 inactive' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input = await screen.findByRole('combobox', { name: 'Search projects and pages' });
+    fireEvent.change(input, { target: { value: 'pl' } });
+    expect(await screen.findByRole('option', { name: /Platform settings/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Subscription plans/ })).toBeNull();
   });
 
   it('the plan pages open the dashboard instead', async () => {
@@ -118,7 +130,9 @@ describe('Super Admin without subscriptions', () => {
   it('switched on, the plans are back', async () => {
     subscriptions = true;
     open('/super-admin');
-    expect(await screen.findByText('Plans expiring in 30 days')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Active plans' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '1 expiring within 30 days' })).toHaveAttribute('href', '/super-admin/projects?scope=expiring');
+    expect(screen.getByRole('link', { name: '1 inactive / expired' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Subscription plans' })).toBeInTheDocument();
   });
 });

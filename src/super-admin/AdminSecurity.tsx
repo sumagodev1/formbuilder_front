@@ -24,6 +24,7 @@ import {
   type SessionRow,
 } from './admin-shared';
 import { useAdminActions } from './ProjectAdmins';
+import { DescriptionField } from '../components/DescriptionField';
 
 /*
  * Project Admin Management, second half: admin roles and their permissions, access, sessions (with Logout All), the
@@ -230,7 +231,7 @@ export function PlatformAdminRoles() {
                 {!readOnly ? (
                   <div className="grid2">
                     <Field label="Name" required error={fields.name}><input className="inp" value={draft.name} maxLength={80} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
-                    <Field label="Description" error={fields.description}><input className="inp" value={draft.description} maxLength={500} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Who it is for" /></Field>
+                    <DescriptionField label="Description" error={fields.description} max={500} value={draft.description} onChange={(x) => setDraft((d) => ({ ...d, description: x }))} placeholder="Who it is for" />
                   </div>
                 ) : null}
                 <div className="row between">

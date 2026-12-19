@@ -112,7 +112,7 @@ export function useAddressFilters<K extends string>() {
 /* From and to dates of a list. */
 export function DateRange({ from, to, onChange }: { from: string; to: string; onChange: (key: 'from' | 'to', value: string) => void }) {
   return (
-    <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+    <span className="row date-range" style={{ gap: 8, flexWrap: 'nowrap' }}>
       <label className="row small muted" style={{ gap: 6 }}>
         From <input className="inp" style={{ width: 150 }} type="date" value={from} max={to || undefined} onChange={(e) => onChange('from', e.target.value)} aria-label="From date" />
       </label>

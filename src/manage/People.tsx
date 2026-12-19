@@ -5,6 +5,8 @@ import { Card } from './Layout';
 import { PERMISSION_GROUPS, sapi, useForms } from './common';
 import type { ListField } from './Applications';
 import { useStaff } from './session';
+import { Description, descriptionText } from '../components/Description';
+import { DescriptionField } from '../components/DescriptionField';
 
 interface Role {
   id: string;
@@ -195,7 +197,7 @@ function InviteDialog({ roles, onClose, onDone }: { roles: Role[]; onClose: () =
         {v.mode === 'password' ? <Field label="Temporary password" hint="They must change it at first sign-in. Tell it to them yourself; it is never shown again."><PasswordInput value={v.password} onChange={(p) => setV({ ...v, password: p })} autoComplete="new-password" /></Field> : null}
         <div className="stack tight">
           <span className="label">Roles</span>
-          {assignable.map((r) => <label key={r.id} className="check"><input type="checkbox" checked={v.roleIds.includes(r.id)} onChange={(e) => setV({ ...v, roleIds: e.target.checked ? [...v.roleIds, r.id] : v.roleIds.filter((x) => x !== r.id) })} /> {r.name} <span className="small muted">{r.description}</span></label>)}
+          {assignable.map((r) => <label key={r.id} className="check"><input type="checkbox" checked={v.roleIds.includes(r.id)} onChange={(e) => setV({ ...v, roleIds: e.target.checked ? [...v.roleIds, r.id] : v.roleIds.filter((x) => x !== r.id) })} /> {r.name} <span className="small muted">{descriptionText(r.description)}</span></label>)}
           {assignable.length < roles.length ? <p className="hint">Roles with permissions you do not have are not listed.</p> : null}
         </div>
         <ErrorBox error={error} />
@@ -236,7 +238,7 @@ export function RolesPage() {
           <tbody>
             {roles.data.map((r) => (
               <tr key={r.id}>
-                <td><strong>{r.name}</strong> {r.system_key ? <Badge tone="indigo">built-in</Badge> : null}<div className="small muted">{r.description}</div></td>
+                <td><strong>{r.name}</strong> {r.system_key ? <Badge tone="indigo">built-in</Badge> : null}<Description text={r.description} className="small muted" compact /></td>
                 <td className="small">{r.system_key ? 'All' : `${r.permissions.length} of ${catalogue.data!.length}`}</td>
                 <td>
                   {r.record_scope === 'ASSIGNED' ? <Badge tone="amber">Assigned only</Badge> : 'All'}
@@ -285,7 +287,7 @@ function RoleEditor({ role, catalogue, onClose, onSaved }: { role: Role | null; 
       <fieldset disabled={readOnly} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
         <div className="grid2">
           <Field label="Name" required><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Description"><input className="inp" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+          <DescriptionField label="Description" max={500} value={description} onChange={setDescription} />
         </div>
         <Card title="Permissions">
           <div className="stack">

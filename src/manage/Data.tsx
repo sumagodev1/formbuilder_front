@@ -13,6 +13,8 @@ import { FormPicker, sapi, useFormParam, useForms } from './common';
 import type { DashConfig, ListField } from './Applications';
 import { FilterEditor, filterCandidates, normalizeFilters } from './FilterSettings';
 import { useStaff } from './session';
+import { Description } from '../components/Description';
+import { DescriptionField } from '../components/DescriptionField';
 
 /* ------------------------------------------------------------------------------------------------ master data */
 
@@ -57,7 +59,7 @@ export function MastersPage() {
             <tbody>
               {lists.data.map((l) => (
                 <tr key={l.id}>
-                  <td><Link to={`/manage/masters/${l.id}`}><strong>{l.name}</strong></Link><div className="small muted">{l.description}</div></td>
+                  <td><Link to={`/manage/masters/${l.id}`}><strong>{l.name}</strong></Link><Description text={l.description} className="small muted" compact /></td>
                   <td>{l.parent_list_name ?? '—'}</td>
                   <td>{l.active_items} active / {l.items}</td>
                   <td><Badge tone={l.is_active ? 'green' : undefined}>{l.is_active ? 'Active' : 'Inactive'}</Badge></td>
@@ -90,7 +92,7 @@ function ListDialog({ list, lists, onClose, onSaved }: { list: MasterList | null
     <Modal title={list ? 'Edit list' : 'New list'} onClose={onClose} actions={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={async () => { try { if (list) await sapi(`/manage/masters/${list.id}`, { method: 'PATCH', body: { name, description: description || null } }); else await sapi('/manage/masters', { method: 'POST', body: { name, description: description || null, parentListId: parent || null } }); onSaved(); } catch (e) { setError(e); } }}>Save</button></>}>
       <div className="stack">
         <Field label="Name" required><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Description"><input className="inp" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+        <DescriptionField label="Description" max={500} value={description} onChange={setDescription} />
         {!list ? (
           <Field label="Parent list" hint="Items of this list will belong to an item of the parent list">
             <select className="inp" value={parent} onChange={(e) => setParent(e.target.value)}><option value="">None</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
@@ -356,7 +358,7 @@ export function BrandingPage() {
             <p className="small muted mb">Simple formatting: **bold**, *italic*, - lists, [link](https://…). No HTML.</p>
             <div className="grid2">
               {BRAND_TEXT.map(([k, l]) => (
-                <Field key={k} label={l}>{['title', 'headline', 'subheadline'].includes(k) ? <input className="inp" disabled={!editable} value={bs(k)} onChange={(e) => setB({ ...b, [k]: e.target.value })} /> : <textarea className="inp" disabled={!editable} value={bs(k)} onChange={(e) => setB({ ...b, [k]: e.target.value })} />}</Field>
+                k === 'description' ? <DescriptionField key={k} label={l} max={5000} disabled={!editable} value={bs(k)} onChange={(x) => setB((o) => ({ ...o, [k]: x }))} /> : <Field key={k} label={l}>{['title', 'headline', 'subheadline'].includes(k) ? <input className="inp" disabled={!editable} value={bs(k)} onChange={(e) => setB({ ...b, [k]: e.target.value })} /> : <textarea className="inp" disabled={!editable} value={bs(k)} onChange={(e) => setB({ ...b, [k]: e.target.value })} />}</Field>
               ))}
             </div>
           </Card>
@@ -648,7 +650,7 @@ export function SettingsPage() {
           <Card title="Project">
             <div className="stack">
               <Field label="Name"><input className="inp" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>
-              <Field label="Description"><textarea className="inp" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>
+              <DescriptionField label="Description" max={2000} value={v.description} onChange={(x) => setV({ ...v, description: x })} />
               <Field label="Time zone"><select className="inp" value={v.timezone} onChange={(e) => setV({ ...v, timezone: e.target.value })}>{timeZones(v.timezone).map((z) => <option key={z}>{z}</option>)}</select></Field>
               <Field label="Default form (shown at the project's own address)">
                 <select

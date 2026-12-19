@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { downloadFile, keys, type PageMeta } from '../api';
 import { Badge, Empty, ErrorBox, Field, fmtDate, Modal, Notice, PageHead, Pager, Spinner, useAsync, useConfirm, useToast } from '../components/ui';
 import { ActionMenu, papi, Stat } from './admin-shared';
+import { DescriptionField } from '../components/DescriptionField';
 
 /*
  * People: every applicant of every project, in one list the Super Admin filters, sorts and exports. What can be filtered
@@ -620,9 +621,7 @@ function ViewDialog({ view, onSave, onClose }: { view: { name: string; descripti
       <Field label="Name" required>
         <input className="inp" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="e.g. Nashik applicants" />
       </Field>
-      <Field label="Description">
-        <input className="inp" value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" />
-      </Field>
+      <DescriptionField label="Description" max={300} value={description} onChange={setDescription} placeholder="Optional" />
       <ErrorBox error={error} />
     </Modal>
   );

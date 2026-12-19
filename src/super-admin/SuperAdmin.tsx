@@ -1,12 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, keys, onUnauthorized, saved, type Options } from '../api';
 import { check, emailProblem, nameProblem, passwordProblem, phoneProblem } from '../components/checks';
-import { Badge, BrandMark, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, PasswordInput, SignOutButton, Spinner, UserChip, fmtBytes, fmtDate, useAsync, useConfirm, useToast, timeZones } from '../components/ui';
+import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, Modal, Notice, PageHead, Pager, PasswordInput, Spinner, fmtBytes, fmtDate, useAsync, useConfirm, useToast, timeZones } from '../components/ui';
+import { Description } from '../components/Description';
+import { DescriptionField } from '../components/DescriptionField';
 import { AuthFrame } from '../manage/AuthPages';
-import { mixColour, PLATFORM_DEFAULTS, usePlatformInfo, useReloadPlatformInfo } from '../platform';
+import { contrast, isLightColour, mixColour, PALETTES, PLATFORM_DEFAULTS, usePlatformInfo, useReloadPlatformInfo } from '../platform';
 import type { Subscription } from '../components/plan-ui';
 import { planStatusLabel } from '../engine';
+import { ProjectAvatar } from './console/ProjectAvatar';
 import { ProjectStatusBadge, SubscriptionCard, SubscriptionFields, subscriptionProblems, usePlans, type SubscriptionValue } from './Plans';
 
 /*
@@ -120,61 +123,6 @@ export function PlatformLogin() {
   );
 }
 
-export function PlatformLayout() {
-  const p = usePlatform();
-  const subscriptions = useSubscriptions();
-  const brand = usePlatformInfo();
-  const navigate = useNavigate();
-  /* The sidebar on a phone: opened by the menu button, closed by a link or a tap beside it. */
-  const [open, setOpen] = useState(false);
-  if (p.loading) return <Spinner />;
-  if (!p.admin) return <Navigate to="/super-admin/login" replace />;
-  return (
-    <div className="shell">
-      <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Platform">
-        <div className="brand">
-          <BrandMark name={brand.name} />
-          <span className="brand-name">{brand.name}</span>
-        </div>
-        <nav onClick={() => setOpen(false)}>
-          <NavLink to="/super-admin" end>Dashboard</NavLink>
-          <NavLink to="/super-admin/projects">Projects</NavLink>
-          {subscriptions ? <NavLink to="/super-admin/plans">Subscription plans</NavLink> : null}
-          <NavLink to="/super-admin/people">People</NavLink>
-          <div className="section">Project Admin Management</div>
-          <NavLink to="/super-admin/project-admins">Project Admins</NavLink>
-          <NavLink to="/super-admin/admin-roles">Roles &amp; Permissions</NavLink>
-          <NavLink to="/super-admin/access">Access Management</NavLink>
-          <NavLink to="/super-admin/sessions">Session Management</NavLink>
-          <NavLink to="/super-admin/admin-security">Security &amp; 2FA Settings</NavLink>
-          <NavLink to="/super-admin/security-log">Security Audit Log</NavLink>
-          <div className="section">Platform</div>
-          <NavLink to="/super-admin/admins">Super Admins</NavLink>
-          <NavLink to="/super-admin/activity">Platform activity</NavLink>
-          <NavLink to="/super-admin/settings">Platform settings</NavLink>
-          <NavLink to="/super-admin/security">My password</NavLink>
-        </nav>
-      </aside>
-      {open ? <div className="sidebar-backdrop" onClick={() => setOpen(false)} aria-hidden="true" /> : null}
-      <div className="main">
-        <header className="topbar">
-          <div className="row">
-            <button className="btn sm menu-toggle" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Menu">
-              ☰
-            </button>
-            <strong className="topbar-title">Platform administration</strong>
-          </div>
-          <div className="row">
-            <UserChip name={p.admin.name} email={p.admin.email} />
-            <SignOutButton onSignOut={async () => { await p.signOut(); navigate('/super-admin/login'); }}>You will need to sign in again to use the console. Anything you have not saved will be lost.</SignOutButton>
-          </div>
-        </header>
-        <div className="content"><Outlet /></div>
-      </div>
-    </div>
-  );
-}
-
 /* The groups of projects the dashboard counts; the projects list filters by the same ones (?scope=…). */
 export const PROJECT_GROUPS: Record<string, string> = {
   active: 'Active and not expired',
@@ -204,26 +152,6 @@ export function platformCards(t: Record<string, number>, subscriptions = true): 
   if (subscriptions)
     cards.push(['Active plans', t.plans!, '/super-admin/plans?show=ACTIVE'], ['Plans expiring in 30 days', t.expiring_30d!, `${projects}?scope=expiring`]);
   return cards;
-}
-
-export function PlatformDashboard() {
-  const subscriptions = useSubscriptions();
-  const d = useAsync(async () => (await papi<{ totals: Record<string, number>; topProjects: { id: string; name: string; code: string; status: string; expired: boolean; submissions: number; drafts: number; last_activity: string | null }[] }>('/platform/dashboard')).data, []);
-  if (!d.data) return d.error ? <ErrorBox error={d.error} /> : <Spinner />;
-  const t = d.data.totals;
-  return (
-    <>
-      <PageHead title="Platform dashboard" sub="Aggregate usage across projects. Candidate answers are never shown here." actions={<Link className="btn primary" to="/super-admin/projects/new">New project</Link>} />
-      <div className="stats mb">{platformCards(t, subscriptions).map(([l, v, to]) => <Link key={l} className="stat" to={to}><div className="label">{l}</div><div className="value">{v}</div></Link>)}</div>
-      <div className="card flush table-wrap">
-        <div className="card-head" style={{ padding: '14px 18px 0' }}><h2>Projects by submissions</h2></div>
-        <table className="table">
-          <thead><tr><th>Project</th><th>Status</th><th>Submissions</th><th>Drafts</th><th>Last activity</th></tr></thead>
-          <tbody>{d.data.topProjects.map((p) => <tr key={p.id}><td><Link to={`/super-admin/projects/${p.id}`}>{p.name}</Link> <span className="small muted">{p.code}</span></td><td><StatusBadge status={p.status} expired={p.expired} /></td><td>{p.submissions}</td><td>{p.drafts}</td><td className="small">{fmtDate(p.last_activity)}</td></tr>)}</tbody>
-        </table>
-      </div>
-    </>
-  );
 }
 
 const StatusBadge = ProjectStatusBadge;
@@ -311,7 +239,12 @@ export function PlatformProjects() {
                 {list.data.data.map((p) => (
                   <tr key={p.id}>
                     <td className="mono small">{p.code}</td>
-                    <td><Link to={`/super-admin/projects/${p.id}`}><strong>{p.name}</strong></Link></td>
+                    <td>
+                      <Link className="sa-proj" to={`/super-admin/projects/${p.id}`}>
+                        <ProjectAvatar name={p.name} seed={p.id} />
+                        <span className="sa-proj-name">{p.name}</span>
+                      </Link>
+                    </td>
                     <td className="mono small">/{p.slug}</td>
                     <td><StatusBadge status={p.status} expired={p.expired} /></td>
                     <td>{p.stats?.published_forms ?? 0} / {p.stats?.forms ?? 0}</td>
@@ -421,7 +354,7 @@ export function PlatformNewProject() {
           <Field label="Project code" hint="Assigned when the project is created (PRJ-0001, PRJ-0002, …) and never changes"><input className="inp mono" placeholder="Generated automatically" disabled /></Field>
           <Field label="Public path" error={fields.slug} hint={`${window.location.origin}/${v.slug || 'path'}`}><input className="inp mono" value={v.slug} onChange={(e) => { setSlugTouched(true); set('slug', e.target.value.toLowerCase()); }} /></Field>
           <Field label="Time zone" error={fields.timezone}><select className="inp" value={v.timezone} onChange={(e) => set('timezone', e.target.value)}>{timeZones(v.timezone).map((z) => <option key={z}>{z}</option>)}</select></Field>
-          <Field label="Description" className="w-full" error={fields.description}><textarea className="inp" value={v.description} onChange={(e) => set('description', e.target.value)} /></Field>
+          <DescriptionField label="Description" className="w-full" error={fields.description} max={2000} value={v.description} onChange={(x) => set('description', x)} />
           <Field label="Status" error={fields.status}><select className="inp" value={v.status} onChange={(e) => set('status', e.target.value)}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></Field>
         </div>
       </div>
@@ -506,7 +439,7 @@ export function PlatformProject() {
           <h2 className="mb">Details</h2>
           <dl className="kv">
             <dt>Project code</dt><dd className="mono">{p.code}</dd>
-            <dt>Description</dt><dd>{p.description ?? '—'}</dd>
+            <dt>Description</dt><dd>{p.description ? <Description text={p.description} compact /> : '—'}</dd>
             <dt>Time zone</dt><dd>{p.timezone}</dd>
             {subscriptions ? (
               <>
@@ -601,7 +534,7 @@ function EditProject({ p, onClose, onSaved }: { p: ProjectDetail; onClose: () =>
         <div className="grid2">
           <Field label="Name" required error={fields.name}><input className="inp" value={v.name} onChange={(e) => set('name', e.target.value)} /></Field>
           <Field label="Public path" error={fields.slug} hint="The old path stays as a redirect of this project."><input className="inp mono" value={v.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} /></Field>
-          <Field label="Description" className="w-full" error={fields.description}><textarea className="inp" value={v.description} onChange={(e) => set('description', e.target.value)} /></Field>
+          <DescriptionField label="Description" className="w-full" error={fields.description} max={2000} value={v.description} onChange={(x) => set('description', x)} />
         </div>
         {subscriptions ? (
           <>
@@ -785,8 +718,8 @@ export function PlatformSettingsPage() {
     setV(Object.fromEntries(Object.entries(info).map(([k, x]) => [k, x ?? ''])) as Record<string, string>);
   }, [info]);
   const set = (k: string, x: string) => setV((o) => ({ ...o, [k]: x }));
-  const colour = (k: 'primaryColor' | 'accentColor' | 'sidebarColor', label: string) => (
-    <Field label={label} error={fields[k]}>
+  const colour = (k: 'primaryColor' | 'accentColor' | 'sidebarColor', label: string, hint?: string) => (
+    <Field label={label} error={fields[k]} hint={hint}>
       <div className="row">
         <input type="color" value={/^#[0-9a-f]{6}$/i.test(v[k] ?? '') ? v[k] : PLATFORM_DEFAULTS[k]} onChange={(e) => set(k, e.target.value)} aria-label={label} />
         <input className="inp mono" style={{ width: 110 }} value={v[k] ?? ''} maxLength={7} onChange={(e) => set(k, e.target.value)} />
@@ -795,6 +728,44 @@ export function PlatformSettingsPage() {
   );
   const valid = (k: 'primaryColor' | 'accentColor' | 'sidebarColor') => (/^#[0-9a-f]{6}$/i.test(v[k] ?? '') ? v[k]! : PLATFORM_DEFAULTS[k]);
   const preview = { primary: valid('primaryColor'), accent: valid('accentColor'), sidebar: valid('sidebarColor') };
+  const theme = v.consoleTheme === 'COLOURED' ? 'COLOURED' : 'LIGHT';
+  const workspaceTheme = v.workspaceTheme === 'COLOURED' ? 'COLOURED' : 'LIGHT';
+  /* White text on buttons and active items must stay readable (WCAG AA asks for 4.5:1). */
+  const buttonContrast = contrast(preview.primary, '#ffffff');
+  const sameColour = (a: string | undefined, b: string) => (a ?? '').toLowerCase() === b.toLowerCase();
+  const palette = PALETTES.find((x) => sameColour(v.primaryColor, x.primaryColor) && sameColour(v.accentColor, x.accentColor) && sameColour(v.sidebarColor, x.sidebarColor));
+  /* A light or coloured sidebar, chosen for the console and for the project workspace apart. */
+  const themeChoice = (key: 'consoleTheme' | 'workspaceTheme', legend: string, chosen: 'LIGHT' | 'COLOURED') => (
+    <fieldset className="theme-choice">
+      <legend className="label">{legend}</legend>
+      <div className="theme-choice-grid">
+        {(
+          [
+            ['LIGHT', 'Light', 'A white sidebar; the active section in the main colour.'],
+            ['COLOURED', 'Coloured', 'The sidebar in the sidebar colour.'],
+          ] as const
+        ).map(([value, title, text]) => (
+          <label key={value} className={`theme-option${chosen === value ? ' is-on' : ''}`}>
+            <input type="radio" name={key} value={value} checked={chosen === value} onChange={() => set(key, value)} />
+            <span className="theme-thumb" aria-hidden="true">
+              <span className="theme-thumb-side" style={value === 'COLOURED' ? { background: preview.sidebar } : undefined}>
+                <i style={{ background: value === 'COLOURED' ? (isLightColour(preview.sidebar) ? '#111827' : '#ffffff') : preview.primary, opacity: value === 'COLOURED' ? 0.35 : 1 }} />
+                <i />
+                <i />
+              </span>
+              <span className="theme-thumb-main">
+                <i style={{ background: preview.primary }} />
+              </span>
+            </span>
+            <span className="theme-option-txt">
+              <strong>{title}</strong>
+              <small>{text}</small>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
   return (
     <>
       <PageHead
@@ -818,6 +789,8 @@ export function PlatformSettingsPage() {
                     primaryColor: v.primaryColor,
                     accentColor: v.accentColor,
                     sidebarColor: v.sidebarColor,
+                    consoleTheme: theme,
+                    workspaceTheme,
                     supportEmail: v.supportEmail || null,
                     supportPhone: v.supportPhone || null,
                     landingHeadline: v.landingHeadline || null,
@@ -853,22 +826,61 @@ export function PlatformSettingsPage() {
             </div>
           </div>
           <div className="card stack">
-            <h2>Colours of the workspace and console</h2>
+            <div>
+              <h2>Colours and theme</h2>
+              <p className="muted small" style={{ margin: '4px 0 0' }}>
+                Used by the Super Admin console and every project workspace. Public forms and project websites keep their project&apos;s own branding.
+              </p>
+            </div>
+            <fieldset className="theme-palettes">
+              <legend className="label">Ready-made palettes</legend>
+              <div className="theme-palette-grid">
+                {PALETTES.map((x) => (
+                  <button
+                    key={x.name}
+                    type="button"
+                    className="theme-palette"
+                    aria-pressed={palette?.name === x.name}
+                    onClick={() => setV((o) => ({ ...o, primaryColor: x.primaryColor, accentColor: x.accentColor, sidebarColor: x.sidebarColor }))}
+                  >
+                    <span className="theme-swatches" aria-hidden="true">
+                      <i style={{ background: x.sidebarColor }} />
+                      <i style={{ background: x.primaryColor }} />
+                      <i style={{ background: x.accentColor }} />
+                    </span>
+                    {x.name}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
             <div className="grid3">
               {colour('primaryColor', 'Main colour (buttons, active items)')}
               {colour('accentColor', 'Accent colour (lines, highlights)')}
-              {colour('sidebarColor', 'Sidebar colour')}
+              {colour('sidebarColor', 'Sidebar colour', 'The sidebar of the console and of the project workspace, in the coloured theme')}
+            </div>
+            {buttonContrast < 4.5 ? (
+              <Notice tone="warn">
+                White text on this main colour is hard to read (contrast {buttonContrast.toFixed(1)}:1; at least 4.5:1 is recommended). Choose a darker main colour.
+              </Notice>
+            ) : null}
+            <div className="grid2">
+              {themeChoice('consoleTheme', 'Super Admin console theme', theme)}
+              {themeChoice('workspaceTheme', 'Project workspace theme', workspaceTheme)}
             </div>
             <div className="row">
-              <button type="button" className="btn sm" onClick={() => setV((o) => ({ ...o, primaryColor: PLATFORM_DEFAULTS.primaryColor, accentColor: PLATFORM_DEFAULTS.accentColor, sidebarColor: PLATFORM_DEFAULTS.sidebarColor }))}>
-                Back to the default palette
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => setV((o) => ({ ...o, primaryColor: PLATFORM_DEFAULTS.primaryColor, accentColor: PLATFORM_DEFAULTS.accentColor, sidebarColor: PLATFORM_DEFAULTS.sidebarColor, consoleTheme: PLATFORM_DEFAULTS.consoleTheme, workspaceTheme: PLATFORM_DEFAULTS.workspaceTheme }))}
+              >
+                Back to the default colours and theme
               </button>
             </div>
           </div>
           <div className="card stack">
             <h2>Support and texts</h2>
             <div className="grid2">
-              <Field label="Support e-mail" error={fields.supportEmail}>
+              <Field label="Support e-mail" error={fields.supportEmail} hint="Given in the plan-expiry reminders sent to project administrators">
                 <input className="inp" type="email" value={v.supportEmail ?? ''} onChange={(e) => set('supportEmail', e.target.value)} />
               </Field>
               <Field label="Support phone" error={fields.supportPhone} hint="Optional. With country code if needed, e.g. +91 20 1234 5678">
@@ -888,29 +900,76 @@ export function PlatformSettingsPage() {
         </div>
         <div className="card" style={{ gridColumn: 'span 2', position: 'sticky', top: 70 }}>
           <h2 className="mb">Preview</h2>
-          <div className="platform-preview">
-            <div className="pp-side" style={{ background: `linear-gradient(180deg, ${preview.sidebar}, ${mixColour(preview.sidebar, preview.primary, 0.55)})` }}>
-              <div className="pp-brand">
-                {v.name || PLATFORM_DEFAULTS.name}
-              </div>
-              <div className="pp-item active" style={{ background: preview.primary, boxShadow: `inset 3px 0 0 ${preview.accent}` }}>
-                Dashboard
-              </div>
-              <div className="pp-item">Applications</div>
-              <div className="pp-item">Forms</div>
-            </div>
-            <div className="pp-main" style={{ borderTop: '3px solid transparent', borderImage: `linear-gradient(90deg, ${preview.primary}, ${preview.accent}) 1` }}>
-              <strong>Dashboard</strong>
-              <button type="button" className="btn sm" style={{ background: preview.primary, borderColor: preview.primary, color: '#fff' }}>
-                New form
-              </button>
-            </div>
-          </div>
+          <p className="label" style={{ margin: '0 0 8px' }}>Super Admin console</p>
+          <ConsolePreview name={v.name || PLATFORM_DEFAULTS.name} primary={preview.primary} accent={preview.accent} sidebar={preview.sidebar} coloured={theme === 'COLOURED'} />
+          <p className="label" style={{ margin: '16px 0 8px' }}>Project workspace</p>
+          <ConsolePreview
+            name={v.name || PLATFORM_DEFAULTS.name}
+            primary={preview.primary}
+            accent={preview.accent}
+            sidebar={preview.sidebar}
+            coloured={workspaceTheme === 'COLOURED'}
+            items={['Dashboard', 'Applications', 'Forms']}
+            crumb="Project / Dashboard"
+            button="New form"
+          />
         </div>
       </div>
     </>
   );
 }
 
+/* The console or the workspace as the settings on the page would make it, before they are saved. */
+function ConsolePreview({
+  name,
+  primary,
+  accent,
+  sidebar,
+  coloured,
+  items = ['Dashboard', 'Projects', 'People'],
+  crumb = 'Platform / Dashboard',
+  button = 'New project',
+}: {
+  name: string;
+  primary: string;
+  accent: string;
+  sidebar: string;
+  coloured: boolean;
+  items?: [string, string, string];
+  crumb?: string;
+  button?: string;
+}) {
+  const ink = isLightColour(sidebar) ? '17, 24, 39' : '255, 255, 255';
+  return (
+    <div className="console-preview">
+      <div className="cp-side" style={coloured ? { background: sidebar, color: `rgba(${ink}, 0.78)` } : undefined}>
+        <div className="cp-brand" style={coloured ? { color: `rgb(${ink})` } : undefined}>
+          <span style={{ background: `linear-gradient(135deg, ${primary}, ${accent})` }}>{(name.trim().charAt(0) || 'F').toUpperCase()}</span>
+          {name}
+        </div>
+        <div
+          className="cp-item"
+          style={coloured ? { background: `rgba(${ink}, 0.14)`, color: `rgb(${ink})`, boxShadow: `inset 3px 0 0 ${accent}` } : { background: mixColour(primary, '#ffffff', 0.91), color: primary }}
+        >
+          {items[0]}
+        </div>
+        <div className="cp-item">{items[1]}</div>
+        <div className="cp-item">{items[2]}</div>
+      </div>
+      <div className="cp-main">
+        <div className="cp-head">{crumb}</div>
+        <div className="cp-body">
+          <strong>Overview</strong>
+          <span className="cp-btn" style={{ background: primary }}>
+            {button}
+          </span>
+          <span className="cp-card" />
+          <span className="cp-card" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* The settings fields that show their own errors. */
-const SETTINGS_FIELDS = ['name', 'tagline', 'primaryColor', 'accentColor', 'sidebarColor', 'supportEmail', 'supportPhone', 'landingHeadline', 'landingText', 'loginNote'];
+const SETTINGS_FIELDS = ['name', 'tagline', 'primaryColor', 'accentColor', 'sidebarColor', 'consoleTheme', 'workspaceTheme', 'supportEmail', 'supportPhone', 'landingHeadline', 'landingText', 'loginNote'];
