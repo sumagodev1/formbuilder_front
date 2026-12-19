@@ -7,7 +7,7 @@ import { FormRenderer } from '../forms/FormRenderer';
 import { CARD_INFO, cardLink, cardValue, type DashboardData } from './Dashboard';
 import { FilterSettingsDialog, type FilterConf } from './FilterSettings';
 import { Card } from './Layout';
-import { FormPicker, sapi, useFormParam, useForms } from './common';
+import { FormPicker, NoForms, sapi, useFormParam, useForms } from './common';
 import { useStaff } from './session';
 
 export interface ListField {
@@ -137,7 +137,7 @@ export default function ApplicationsPage({ trash = false }: { trash?: boolean })
 
   useEffect(() => setSearchText(search), [search]);
   if (forms.loading) return <Spinner />;
-  if (!forms.data?.length) return <><PageHead title={trash ? 'Trash' : 'Applications'} /><div className="card"><Empty title="No forms yet" /></div></>;
+  if (!forms.data?.length) return <><PageHead title={trash ? 'Trash' : 'Applications'} /><NoForms error={forms.error} /></>;
 
   const meta = list.data?.meta;
   const config = meta?.config;

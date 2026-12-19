@@ -4,7 +4,7 @@ import { openLink } from '../api';
 import { BarChart } from '../components/Charts';
 import { Badge, Empty, ErrorBox, PageHead, Spinner, fmtDate, useAsync } from '../components/ui';
 import { Card } from './Layout';
-import { applicationsLink, FILE_FORMATS, FormPicker, sapi, sdownload, useFormParam, useForms, type ListFilter } from './common';
+import { applicationsLink, FILE_FORMATS, FormPicker, NoForms, sapi, sdownload, useFormParam, useForms, type ListFilter } from './common';
 import type { ListField } from './Applications';
 import { useStaff } from './session';
 
@@ -35,7 +35,7 @@ export function ProgressPage() {
   const data = useAsync(async () => (formId ? (await sapi<{ pages: { id: string; title: string; complete: number; in_progress: number; not_started: number }[]; buckets: Record<string, number>; fields?: { key: string; label: string; answered: number; total: number }[] }>('/manage/progress', { query: { formId } })).data : null), [formId]);
   const drafts = useAsync(async () => (formId ? await sapi<{ id: string; number: string | null; progressPercent: number; updatedAt: string; candidate: { name: string | null; email: string | null; mobile: string | null } | null; stage: string }[]>('/manage/applications', { query: { formId, stage: 'IN_PROGRESS', sortBy: '@updated', sortOrder: 'ASC', limit: 25 } }).catch(() => null) : null), [formId]);
   if (forms.loading) return <Spinner />;
-  if (!forms.data?.length) return <><PageHead title="Form progress" /><div className="card"><Empty title="No forms yet" /></div></>;
+  if (!forms.data?.length) return <><PageHead title="Form progress" /><NoForms error={forms.error} /></>;
   const b = data.data?.buckets;
   return (
     <>
@@ -118,7 +118,7 @@ export function ReportsPage() {
   const chosen = key || groupable[0]?.key || '';
   const report = useAsync(async () => (formId && chosen ? (await sapi<{ field: { label: string }; data: { value: string | null; label: string; count: number }[]; total: number }>('/manage/reports/group', { query: { formId, key: chosen, stage: stage || undefined } })).data : null), [formId, chosen, stage]);
   if (forms.loading) return <Spinner />;
-  if (!forms.data?.length) return <><PageHead title="Reports" /><div className="card"><Empty title="No forms yet" /></div></>;
+  if (!forms.data?.length) return <><PageHead title="Reports" /><NoForms error={forms.error} /></>;
   /* The report as a file, made by the server (the same counts, with a title and a total in the PDF). */
   const download = async (format: string) => {
     if (!formId || !chosen) return;

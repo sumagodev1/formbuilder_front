@@ -6,7 +6,7 @@ import { Badge, Confirm, CopyButton, Empty, ErrorBox, Field, LifecycleBadge, Mod
 import type { FormSchema } from '../engine';
 import { Builder } from './Builder';
 import { Card } from './Layout';
-import { sapi, useForms } from './common';
+import { sapi, useForms, type FormSummary } from './common';
 import { useStaff } from './session';
 import { DescriptionField } from '../components/DescriptionField';
 
@@ -19,7 +19,7 @@ const AUTH_MODES: Record<string, string> = {
 
 export default function FormsPage() {
   const s = useStaff();
-  const forms = useForms();
+  const forms = useForms<FormSummary>();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   return (

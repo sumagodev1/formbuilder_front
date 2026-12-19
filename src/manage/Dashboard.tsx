@@ -3,8 +3,8 @@ import { BarChart, DailyBars } from '../components/Charts';
 import { Panel } from '../components/console/frame';
 import { CIcon, type ConsoleIconName } from '../components/console/icons';
 import { Donut, PanelEmpty, plural, StatCard, type Note, type Tone } from '../components/console/widgets';
-import { Empty, ErrorBox, LifecycleBadge, PageHead, Spinner, useAsync } from '../components/ui';
-import { applicationsLink, FormPicker, sapi, useFormParam, useForms } from './common';
+import { ErrorBox, LifecycleBadge, PageHead, Spinner, useAsync } from '../components/ui';
+import { applicationsLink, FormPicker, NoForms, sapi, useFormParam, useForms } from './common';
 import { useStaff } from './session';
 
 /* The project dashboard: real counts of one form (candidates and applications counted separately), target and charts. */
@@ -86,11 +86,9 @@ export default function DashboardPage() {
     return (
       <>
         <PageHead title="Dashboard" />
-        <div className="card">
-          <Empty title="No forms yet">
-            {s.can('forms.create') ? <button className="btn primary" onClick={() => navigate('/manage/forms')}>Create your first form</button> : <p>Forms will appear here once they are created.</p>}
-          </Empty>
-        </div>
+        <NoForms error={forms.error}>
+          {s.can('forms.create') ? <button className="btn primary" onClick={() => navigate('/manage/forms')}>Create your first form</button> : <p>Forms will appear here once they are created.</p>}
+        </NoForms>
       </>
     );
   const form = forms.data.find((f) => f.id === formId);

@@ -26,7 +26,7 @@ const when = (local: string | null | undefined) => (local ? local.replace('T', '
 export default function SchedulingPage() {
   const s = useStaff();
   const toast = useToast();
-  const forms = useForms();
+  const forms = useForms<FormSummary>();
   const [confirm, setConfirm] = useState<{ form: FormSummary; action: string; label: string; body: string } | null>(null);
   return (
     <>

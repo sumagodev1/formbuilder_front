@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, downloadFile, keys, type Options } from '../api';
-import { useAsync } from '../components/ui';
+import { api, ApiError, downloadFile, keys, type Options } from '../api';
+import { Empty, ErrorBox, useAsync } from '../components/ui';
 
 /* Calls of the workspace carry the staff token of the active project. */
 export const sapi = <T,>(path: string, opts: Omit<Options, 'auth'> = {}) => api<T>(path, { ...opts, auth: keys.staff });
@@ -9,22 +9,26 @@ export const sdownload = (path: string, query?: Options['query']) => downloadFil
 /* The names of the file formats of exports and reports. */
 export const FILE_FORMATS: Record<string, string> = { XLSX: 'Excel', PDF: 'PDF', CSV: 'CSV' };
 
-export interface FormSummary {
+/* A form as everyone who works with its applications gets it: enough to choose it. */
+export interface FormName {
   id: string;
   name: string;
   slug: string;
   state: string;
   lifecycle: string;
+  published_no: number | null;
+  is_default: boolean;
+}
+/* The rest of it, for members who may see forms (forms.view). */
+export interface FormSummary extends FormName {
   auth_mode: string;
   submitted_count: number;
   drafts: number;
   target_count: number | null;
   hard_cap: number | null;
-  is_default: boolean;
   public_url: string;
   form_url: string;
   has_draft: boolean;
-  published_no: number | null;
   opens_at: string | null;
   closes_at: string | null;
   opens_local: string | null;
@@ -32,8 +36,27 @@ export interface FormSummary {
   timezone: string;
 }
 
-export function useForms() {
-  return useAsync(async () => (await sapi<FormSummary[]>('/manage/forms')).data, []);
+/* The pages that need forms.view read the whole summary: useForms<FormSummary>(). */
+export function useForms<T extends FormName = FormName>() {
+  return useAsync(async () => (await sapi<T[]>('/manage/forms')).data, []);
+}
+
+/* A page about one form that has none to show. A list that was refused or failed is not an empty one: say which it is. */
+export function NoForms({ error, children }: { error: unknown; children?: ReactNode }) {
+  if (error instanceof ApiError && error.code === 'FORBIDDEN')
+    return (
+      <div className="card">
+        <Empty title="Your role does not show any forms">
+          <p>To work with the applications of a form, your role needs the permission “Applications: view”. Ask your project administrator to add it.</p>
+        </Empty>
+      </div>
+    );
+  if (error) return <ErrorBox error={error} />;
+  return (
+    <div className="card">
+      <Empty title="No forms yet">{children}</Empty>
+    </div>
+  );
 }
 
 /* A filter of the applications list, as its address carries it (?filters=[…]). */
@@ -52,7 +75,7 @@ export function applicationsLink(formId: string, narrow: { stage?: string; filte
 }
 
 /* The form a page is about, kept in the address (?form=…) so a refresh or a shared link shows the same. */
-export function useFormParam(forms: FormSummary[] | null): [string | null, (id: string) => void] {
+export function useFormParam(forms: FormName[] | null): [string | null, (id: string) => void] {
   const [params, setParams] = useSearchParams();
   const id = params.get('form');
   const valid = forms?.some((f) => f.id === id) ? id : null;
@@ -63,7 +86,7 @@ export function useFormParam(forms: FormSummary[] | null): [string | null, (id: 
   return [valid ?? fallback?.id ?? null, (v: string) => setParams((p) => { p.set('form', v); p.delete('page'); return p; })];
 }
 
-export function FormPicker({ forms, value, onChange }: { forms: FormSummary[]; value: string | null; onChange: (id: string) => void }) {
+export function FormPicker({ forms, value, onChange }: { forms: FormName[]; value: string | null; onChange: (id: string) => void }) {
   return (
     <label className="row small" style={{ gap: 6 }}>
       <span className="muted">Form</span>

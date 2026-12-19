@@ -9,7 +9,7 @@ import type { Branding } from '../public/look';
 import { AppearanceEditor, FormLookPreview } from './Appearance';
 import { CARD_INFO } from './Dashboard';
 import { Card } from './Layout';
-import { FormPicker, sapi, useFormParam, useForms } from './common';
+import { FormPicker, NoForms, sapi, useFormParam, useForms } from './common';
 import type { DashConfig, ListField } from './Applications';
 import { FilterEditor, filterCandidates, normalizeFilters } from './FilterSettings';
 import { useStaff } from './session';
@@ -393,7 +393,7 @@ export function DashboardSettingsPage() {
     setC({ ...base, filters: normalizeFilters(base.filters, filterCandidates(data.data.fields, data.data.systemColumns)) });
   }, [data.data, scope]);
   if (forms.loading) return <Spinner />;
-  if (!forms.data?.length) return <><PageHead title="Dashboard settings" /><div className="card"><Empty title="No forms yet" /></div></>;
+  if (!forms.data?.length) return <><PageHead title="Dashboard settings" /><NoForms error={forms.error} /></>;
   if (!data.data || !c) return data.error ? <ErrorBox error={data.error} /> : <Spinner />;
   const all = [...data.data.systemColumns.map((x) => ({ key: x.key, label: x.label, type: 'system' })), ...data.data.fields.filter((f) => f.listable).map((f) => ({ key: f.key, label: `${f.label}${f.current ? '' : ' (earlier versions)'}`, type: f.type }))];
   const inColumns = (k: string) => c.columns.some((x) => x.key === k);
