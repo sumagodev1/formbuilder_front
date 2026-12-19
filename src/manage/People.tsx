@@ -81,7 +81,7 @@ export function UsersPage() {
   return (
     <>
       <PageHead title="Users" sub="Members of this project. One person has one account for every project; removing them here does not affect their other projects." actions={<>{s.can('users.sessions') || s.can('audit.sign_ins') ? <Link className="btn" to="/manage/security">Sessions &amp; sign-ins</Link> : null}{s.can('users.invite') ? <button className="btn primary" onClick={() => setInviting(true)}>Invite member</button> : null}</>} />
-      {link ? <Notice tone="info">E-mail is not configured on this server: share this one-time invitation link with the person directly: <code className="mono small" style={{ wordBreak: 'break-all' }}>{link}</code> <CopyButton text={link} /></Notice> : null}
+      {link ? <Notice tone="info">E-mail is not configured on this server: share this one-time link with the person directly: <code className="mono small" style={{ wordBreak: 'break-all' }}>{link}</code> <CopyButton text={link} /></Notice> : null}
       <ErrorBox error={members.error} />
       {!members.data ? <Spinner /> : !members.data.length ? <div className="card"><Empty title="No members" /></div> : (
         <div className="card flush table-wrap">

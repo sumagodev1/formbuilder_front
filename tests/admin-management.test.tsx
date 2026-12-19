@@ -140,6 +140,56 @@ describe('Project Admins', () => {
     expect(items).toEqual(expect.arrayContaining(['Activate', 'Unlock', 'Reset two-factor authentication', 'Sign out of all devices', 'Delete account']));
     expect(items).not.toContain('Suspend');
   });
+
+  const ACTIVE = {
+    id: 'u2', name: 'Ravi Shah', email: 'ravi@example.test', status: 'ACTIVE', status_reason: null, must_change_password: false, last_login_at: null, created_at: '2026-12-01T00:00:00Z', password_changed_at: null,
+    locked: false, locked_until: null, lock_reason: null, failed_logins: 0, mfa_enabled: false, mfa_enabled_at: null, admin_role_id: null, admin_role_name: null, active_sessions: 1,
+    projects: [{ id: 'p1', name: 'Internship', code: 'PRJ-0001', status: 'ACTIVE', projectStatus: 'ACTIVE', admin: true }],
+  };
+  const openActions = async () => {
+    const row = (await screen.findByText('Ravi Shah')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Actions: Ravi Shah' }));
+    return screen.findByRole('menu');
+  };
+
+  it('opens Change admin role while the admin roles are still loading (Full access alone until then)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        /* The roles never arrive: the dialog must still render. */
+        if (input.includes('/platform/admin-roles')) return new Promise<Response>(() => undefined);
+        if (input.includes('/platform/project-admins')) return reply([ACTIVE]);
+        return reply([]);
+      }),
+    );
+    page(<Routes><Route path="/" element={<PlatformProjectAdmins />} /></Routes>);
+
+    fireEvent.click(within(await openActions()).getByRole('menuitem', { name: 'Change admin role' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('option', { name: 'Full access (built in: every permission)' })).toBeInTheDocument();
+  });
+
+  it('after deactivating the only administrator of a project, says which project is left without one until closed', async () => {
+    const calls = stub((url, method) => {
+      if (url.includes('/platform/project-admins/u2/status') && method === 'POST') return reply({ ...ACTIVE, status: 'INACTIVE', withoutAdmin: ['Internship'] }, 200, 'Account deactivated');
+      if (url.includes('/platform/project-admins')) return reply([ACTIVE]);
+      if (url.includes('/platform/admin-roles')) return reply([FULL]);
+      return undefined;
+    });
+    page(<Routes><Route path="/" element={<PlatformProjectAdmins />} /></Routes>);
+
+    fireEvent.click(within(await openActions()).getByRole('menuitem', { name: 'Deactivate' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Deactivate' }));
+
+    expect(await screen.findByText(/These projects have no active Project Administrator now/)).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByText('Internship')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ status: 'INACTIVE' });
+    /* The × and the Close button both close it. */
+    const closers = within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' });
+    fireEvent.click(closers[closers.length - 1]!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
 });
 
 describe('two-factor sign-in', () => {

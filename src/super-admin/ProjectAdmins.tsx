@@ -161,7 +161,7 @@ export function useAdminActions(done: () => void, deleted?: () => void) {
       {confirmDialog}
       {dialog?.kind === 'edit' ? <EditAdminModal admin={dialog.admin} onClose={close} onSaved={(m) => { close(); after(m); }} /> : null}
       {dialog?.kind === 'role' ? <RoleModal admin={dialog.admin} onClose={close} onSaved={(m) => { close(); after(m); }} /> : null}
-      {dialog?.kind === 'status' ? <StatusModal admin={dialog.admin} status={dialog.status} onClose={close} onSaved={(m) => { close(); after(m); }} /> : null}
+      {dialog?.kind === 'status' ? <StatusModal admin={dialog.admin} status={dialog.status} onClose={close} onSaved={(m, keepOpen) => { if (!keepOpen) close(); after(m); }} /> : null}
       {dialog?.kind === 'lock' ? <LockModal admin={dialog.admin} onClose={close} onSaved={(m) => { close(); after(m); }} /> : null}
       {dialog?.kind === 'password' ? <PasswordModal admin={dialog.admin} onClose={close} onSaved={(m) => { after(m); }} /> : null}
       {dialog?.kind === 'mfa' ? <ResetMfaModal admin={dialog.admin} onClose={close} onSaved={(m) => { close(); after(m); }} /> : null}
@@ -216,7 +216,8 @@ function FormModal({ title, submit, busyLabel, onClose, onSubmit, children, dang
 function RoleSelect({ value, onChange, roles, id }: { value: string; onChange: (v: string) => void; roles: AdminRole[] | null; id?: string }) {
   return (
     <select id={id} className="inp" value={value} onChange={(e) => onChange(e.target.value)}>
-      {(roles ?? [{ id: null, name: 'Full access' } as AdminRole]).map((r) => (
+      {/* Until the roles have loaded: the built-in Full access alone (a whole role, so it renders like the loaded one). */}
+      {(roles ?? [{ id: null, name: 'Full access', description: null, permissions: [], admins: 0, system: true }]).map((r) => (
         <option key={r.id ?? 'full'} value={r.id ?? ''}>
           {r.name}{r.system ? ' (built in: every permission)' : ` (${r.permissions.length} permission${r.permissions.length === 1 ? '' : 's'})`}
         </option>
@@ -282,7 +283,8 @@ function RoleModal({ admin, onClose, onSaved }: { admin: Admin; onClose: () => v
   );
 }
 
-function StatusModal({ admin, status, onClose, onSaved }: { admin: Admin; status: 'INACTIVE' | 'SUSPENDED'; onClose: () => void; onSaved: (message: string) => void }) {
+/* `keepOpen`: the change left projects without an administrator, and the dialog stays to say which until it is closed. */
+function StatusModal({ admin, status, onClose, onSaved }: { admin: Admin; status: 'INACTIVE' | 'SUSPENDED'; onClose: () => void; onSaved: (message: string, keepOpen: boolean) => void }) {
   const [reason, setReason] = useState('');
   const [left, setLeft] = useState<string[] | null>(null);
   const word = status === 'SUSPENDED' ? 'Suspend' : 'Deactivate';
@@ -302,7 +304,7 @@ function StatusModal({ admin, status, onClose, onSaved }: { admin: Admin; status
       onSubmit={async () => {
         const r = await papi<{ withoutAdmin: string[] }>(`/platform/project-admins/${admin.id}/status`, { method: 'POST', body: { status, reason: reason.trim() || undefined } });
         if (r.data.withoutAdmin.length) setLeft(r.data.withoutAdmin);
-        onSaved(r.message);
+        onSaved(r.message, r.data.withoutAdmin.length > 0);
       }}
     >
       {(fields) => (
